@@ -12,6 +12,7 @@ import lt.ktu.paskutinisatsiskaitymas.domain.CharacterType;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameConstants;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameSession;
 import lt.ktu.paskutinisatsiskaitymas.domain.Player;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
 import lt.ktu.paskutinisatsiskaitymas.protocol.JsonMessageCodec;
 
 /** Reproducible visual QA data from actual builders, sessions, one owner tick, and SnapshotMapper. */
@@ -21,8 +22,8 @@ public final class ArenaPreviewData {
     public static void main(String[] args) throws Exception {
         Path directory = Path.of(args[0]);
         Files.createDirectories(directory);
-        Arena combat = ArenaSelection.create("combat", null);
-        renderData(directory, "training", ArenaSelection.create("training", null));
+        Arena combat = ArenaSelection.create(ArenaId.COMBAT);
+        renderData(directory, "training", ArenaSelection.create(ArenaId.TRAINING));
         renderData(directory, "combat", combat);
         String[] names = {"canopy", "service", "roof", "left-opening", "right-opening"};
         // Derive the surfaces from the real product; no independent client coordinates or fake wire poses.

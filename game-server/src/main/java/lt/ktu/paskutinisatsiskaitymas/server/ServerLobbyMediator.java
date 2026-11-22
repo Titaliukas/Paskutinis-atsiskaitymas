@@ -14,10 +14,16 @@ import java.util.concurrent.TimeUnit;
 import lt.ktu.paskutinisatsiskaitymas.application.InputCommand;
 import lt.ktu.paskutinisatsiskaitymas.application.JoinPlayerCommand;
 import lt.ktu.paskutinisatsiskaitymas.application.LeavePlayerCommand;
+import lt.ktu.paskutinisatsiskaitymas.application.TrainingConsoleCommand;
+import lt.ktu.paskutinisatsiskaitymas.application.TrainingConsoleInterpreter;
 import lt.ktu.paskutinisatsiskaitymas.domain.Arena;
+import lt.ktu.paskutinisatsiskaitymas.domain.ArenaType;
 import lt.ktu.paskutinisatsiskaitymas.domain.CharacterBuild;
 import lt.ktu.paskutinisatsiskaitymas.domain.CharacterType;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameConstants;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleRequest;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleResult;
 import lt.ktu.paskutinisatsiskaitymas.protocol.CreateLobby;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ErrorMessage;
 import lt.ktu.paskutinisatsiskaitymas.protocol.InputState;
@@ -40,14 +46,9 @@ final class ServerLobbyMediator implements LobbyMediator {
     private static final String CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private final SecureRandom random = new SecureRandom();
     private final NavigableMap<String, Lobby> lobbies = new TreeMap<>();
-    private final Arena arena;
     private final ExecutorService cleanup = Executors.newSingleThreadExecutor(runnable ->
             new Thread(runnable, "lobby-cleanup"));
     private boolean closed;
-
-    ServerLobbyMediator(Arena arena) {
-        this.arena = java.util.Objects.requireNonNull(arena, "arena");
-    }
 
     @Override
     public synchronized void create(ConnectionSession participant, CreateLobby request) {
@@ -62,7 +63,8 @@ final class ServerLobbyMediator implements LobbyMediator {
             }
             code = candidate.toString();
         } while (lobbies.containsKey(code));
-        Lobby lobby = new Lobby(code, participant.id);
+        Arena arena = ArenaSelection.create(request.arenaType());
+        Lobby lobby = new Lobby(code, participant.id, arena);
         lobbies.put(code, lobby);
         admit(lobby, participant, request.nickname());
     }
@@ -103,7 +105,7 @@ final class ServerLobbyMediator implements LobbyMediator {
                 .filter(lobby -> !lobby.running && lobby.members.size() < GameConstants.MAX_PLAYERS)
                 .limit(LobbyList.PAGE_SIZE + 1L)
                 .map(lobby -> new LobbySummary(lobby.code, lobby.members.get(lobby.hostConnectionId)
-                        .participant().nickname, lobby.members.size()))
+                        .participant().nickname, lobby.members.size(), lobby.arenaId()))
                 .toList();
         boolean hasMore = rooms.size() > LobbyList.PAGE_SIZE;
         participant.send(new LobbyList(hasMore ? rooms.subList(0, LobbyList.PAGE_SIZE) : rooms, hasMore));
@@ -166,7 +168,7 @@ final class ServerLobbyMediator implements LobbyMediator {
             error(participant, "CHARACTERS_PENDING", "Everyone must confirm their character before starting");
         } else {
             lobby.runtime = new GameRuntime(snapshot -> publishGame(lobby, snapshot),
-                    event -> publishGame(lobby, event), arena);
+                    event -> publishGame(lobby, event), lobby.arena);
             for (Member member : lobby.members.values()) {
                 if (!lobby.runtime.commands().offer(member.join())) {
                     throw new IllegalStateException("Fresh game queue cannot hold lobby members");
@@ -193,6 +195,40 @@ final class ServerLobbyMediator implements LobbyMediator {
         }
     }
 
+    @Override
+    public synchronized void console(ConnectionSession participant, ConsoleRequest request) {
+        if (closed || participant.disconnected) {
+            return;
+        }
+        Lobby lobby = participant.lobbyCode == null ? null : lobbies.get(participant.lobbyCode);
+        if (lobby == null || !lobby.running) {
+            participant.send(new ConsoleResult(false, "Join and start a Training game first"));
+            return;
+        }
+        if (lobby.arena.type() != ArenaType.TRAINING) {
+            participant.send(new ConsoleResult(false, "The console is available only in Training"));
+            return;
+        }
+        TrainingConsoleInterpreter.Expression expression;
+        try {
+            expression = TrainingConsoleInterpreter.parse(request.line());
+        } catch (IllegalArgumentException exception) {
+            participant.send(new ConsoleResult(false, exception.getMessage()));
+            return;
+        }
+        var command = new TrainingConsoleCommand(participant.playerId, expression, result ->
+                publishConsoleResult(lobby, participant, new ConsoleResult(result.success(), result.message())));
+        if (!lobby.runtime.offerConsole(command)) {
+            participant.send(new ConsoleResult(false, "The command queue is full. Try again"));
+        }
+    }
+
+    private synchronized void publishConsoleResult(Lobby lobby, ConnectionSession participant, ConsoleResult result) {
+        if (!closed && lobbies.get(lobby.code) == lobby && lobby.members.containsKey(participant.id)) {
+            participant.send(result);
+        }
+    }
+
     private Lobby membership(ConnectionSession participant) {
         if (closed || participant.disconnected) {
             return null;
@@ -210,7 +246,8 @@ final class ServerLobbyMediator implements LobbyMediator {
                 lobby.running ? LobbyState.Phase.RUNNING : LobbyState.Phase.WAITING,
                 lobby.members.values().stream().map(member -> new LobbyMember(member.participant().playerId,
                         member.participant().slot, member.participant().nickname,
-                        member.join() == null ? null : member.join().characterType().name())).toList());
+                        member.join() == null ? null : member.join().characterType().name())).toList(),
+                lobby.arenaId());
         lobby.members.values().forEach(member -> member.participant().send(state));
     }
 
@@ -309,14 +346,20 @@ final class ServerLobbyMediator implements LobbyMediator {
     private static final class Lobby {
         private final String code;
         private final UUID hostConnectionId;
+        private final Arena arena;
         private final PlayerSlots slots = new PlayerSlots();
         private final Map<UUID, Member> members = new LinkedHashMap<>();
         private boolean running;
         private GameRuntime runtime;
 
-        private Lobby(String code, UUID hostConnectionId) {
+        private Lobby(String code, UUID hostConnectionId, Arena arena) {
             this.code = code;
             this.hostConnectionId = hostConnectionId;
+            this.arena = arena;
+        }
+
+        private ArenaId arenaId() {
+            return ArenaId.fromId(arena.type().id());
         }
     }
 }

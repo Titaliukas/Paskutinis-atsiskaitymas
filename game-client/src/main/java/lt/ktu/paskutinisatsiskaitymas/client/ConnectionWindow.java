@@ -9,10 +9,12 @@ import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
+import java.awt.event.ActionEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.net.URI;
 import java.util.UUID;
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -20,6 +22,9 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleResult;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Welcome;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyState;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyList;
@@ -45,6 +50,9 @@ final class ConnectionWindow extends JFrame {
     private ConnectionStatus.State phase = ConnectionStatus.State.DISCONNECTED;
     private boolean busy;
     private final GamePanel gamePanel = new GamePanel(ParticleStatsSink.consoleAndCsv());
+    private final TrainingConsolePanel trainingConsole = new TrainingConsolePanel(facade::sendConsoleCommand,
+            this::closeTrainingConsole);
+    private final JButton consoleButton = new JButton("/ Console");
     private final CardLayout screenLayout = new CardLayout();
     private final JPanel screens = new JPanel(screenLayout);
     private final GameWindowSizing gameWindowSizing = new GameWindowSizing();
@@ -98,10 +106,16 @@ final class ConnectionWindow extends JFrame {
             @Override
             public void onSnapshot(WorldSnapshot snapshot) {
                 gamePanel.setSnapshot(snapshot);
+                consoleButton.setVisible(ArenaId.TRAINING.id().equals(snapshot.arena().arenaType()));
+            }
+
+            @Override
+            public void onConsoleResult(ConsoleResult result) {
+                trainingConsole.showResult(result);
             }
         });
         input = InputDevice.KEYBOARD.create(gamePanel, controllers);
-        input.setListener(facade::sendInput);
+        input.setListener(this::sendGameplayInput);
         for (InputDevice device : InputDevice.values()) {
             if (!device.gamepad() || controllers != null) {
                 inputDevice.addItem(device);
@@ -114,7 +128,7 @@ final class ConnectionWindow extends JFrame {
         address = new JTextField(initialAddress, 28);
         nickname = new JTextField(initialNickname, 28);
         rooms = new RoomBrowserPanel(
-                () -> roomAction(() -> facade.createLobby(nickname.getText())),
+                arena -> roomAction(() -> facade.createLobby(nickname.getText(), arena)),
                 code -> roomAction(() -> facade.joinLobby(nickname.getText(), code)), facade::listLobbies);
         JPanel fields = new JPanel(new GridLayout(3, 2, 8, 6));
         fields.add(new JLabel("Server address"));
@@ -126,6 +140,9 @@ final class ConnectionWindow extends JFrame {
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttons.add(connect);
         buttons.add(disconnect);
+        consoleButton.setVisible(false);
+        consoleButton.addActionListener(event -> openTrainingConsole());
+        buttons.add(consoleButton);
         buttons.add(leave);
         JPanel form = new JPanel(new BorderLayout(8, 4));
         form.add(fields, BorderLayout.CENTER);
@@ -150,6 +167,15 @@ final class ConnectionWindow extends JFrame {
         selectionActions.add(confirm);
         selectionScreen.add(selectionActions, BorderLayout.SOUTH);
         screens.add(selectionScreen, "selection");
+        gamePanel.setLayout(new BorderLayout());
+        gamePanel.add(trainingConsole, BorderLayout.SOUTH);
+        gamePanel.getInputMap().put(KeyStroke.getKeyStroke('/'), "openConsole");
+        gamePanel.getActionMap().put("openConsole", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                openTrainingConsole();
+            }
+        });
         screens.add(gamePanel, "game");
         screens.add(lobbyPanel, "lobby");
         content.add(screens, BorderLayout.CENTER);
@@ -187,7 +213,7 @@ final class ConnectionWindow extends JFrame {
                 if (controllers != null) {
                     controllers.quitSDLGamepad();
                 }
-                gamePanel.clearGame();
+                clearGame();
                 facade.close();
             }
         });
@@ -211,7 +237,7 @@ final class ConnectionWindow extends JFrame {
             case BROWSING -> {
                 localPlayerId = null;
                 input.reset();
-                gamePanel.clearGame();
+                clearGame();
                 rooms.resetPages();
                 screenLayout.show(screens, "rooms");
             }
@@ -228,7 +254,7 @@ final class ConnectionWindow extends JFrame {
             case DISCONNECTED, ERROR, CONNECTING -> {
                 localPlayerId = null;
                 input.reset();
-                gamePanel.clearGame();
+                clearGame();
                 screenLayout.show(screens, "connection");
             }
         }
@@ -246,6 +272,7 @@ final class ConnectionWindow extends JFrame {
         disconnect.setVisible(phase == ConnectionStatus.State.CONNECTING || phase == ConnectionStatus.State.BROWSING);
         leave.setVisible(inRoom);
         leave.setEnabled(!busy);
+        consoleButton.setEnabled(!busy);
         roomHeader.setVisible(choosing || phase == ConnectionStatus.State.LOBBY);
         rooms.setBusy(busy);
         lobbyPanel.setBusy(busy);
@@ -278,16 +305,55 @@ final class ConnectionWindow extends JFrame {
         undoSelection.setEnabled(characterPicker.isEnabled() && facade.canUndoSelection());
     }
 
+    private void openTrainingConsole() {
+        if (phase != ConnectionStatus.State.CONNECTED || !consoleButton.isVisible() || busy) {
+            return;
+        }
+        if (!trainingConsole.isVisible()) {
+            input.reset();
+            trainingConsole.setVisible(true);
+            gamePanel.setFocusable(false);
+            gamePanel.revalidate();
+        }
+        trainingConsole.focusCommand();
+    }
+
+    private void closeTrainingConsole() {
+        input.reset();
+        trainingConsole.setVisible(false);
+        gamePanel.setFocusable(true);
+        gamePanel.revalidate();
+        gamePanel.requestFocusInWindow();
+    }
+
+    private void clearGame() {
+        trainingConsole.setVisible(false);
+        trainingConsole.clear();
+        consoleButton.setVisible(false);
+        gamePanel.setFocusable(true);
+        gamePanel.clearGame();
+    }
+
+    private void sendGameplayInput(PlayerInput state) {
+        if (!trainingConsole.isVisible()) {
+            facade.sendInput(state);
+        }
+    }
+
     /** Swaps the adapter. Everything else keeps talking to InputSource, so nothing else changes. */
     private void switchInput(InputDevice device) {
         input.reset(); // release anything held on the old device so the character does not keep moving
         input.close();
         input = device.create(gamePanel, controllers);
-        input.setListener(facade::sendInput);
+        input.setListener(this::sendGameplayInput);
         inputDevice.setToolTipText(device.controlsHint());
         status.putClientProperty("html.disable", Boolean.TRUE);
         status.setText(device.controlsHint());
-        gamePanel.requestFocusInWindow();
+        if (trainingConsole.isVisible()) {
+            trainingConsole.focusCommand();
+        } else {
+            gamePanel.requestFocusInWindow();
+        }
     }
 
     /** Loads SDL for controllers; returns null if the native library is unavailable so the keyboard still works. */

@@ -1,10 +1,13 @@
 package lt.ktu.paskutinisatsiskaitymas.server;
 
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import lt.ktu.paskutinisatsiskaitymas.protocol.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -14,15 +17,137 @@ import static org.junit.jupiter.api.Assertions.*;
 class ServerLobbyMediatorTest {
     private static final class Participant {
         final List<Message> messages = new CopyOnWriteArrayList<>();
-        final ConnectionSession session = new ConnectionSession(messages::add);
+        final BlockingQueue<Message> inbox = new LinkedBlockingQueue<>();
+        final ConnectionSession session = new ConnectionSession(message -> {
+            messages.add(message);
+            inbox.add(message);
+        });
+
         <T> T last(Class<T> type) {
             return messages.reversed().stream().filter(type::isInstance).map(type::cast).findFirst().orElseThrow();
+        }
+
+        <T extends Message> T await(Class<T> type, Predicate<T> match) throws InterruptedException {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            Message message;
+            while ((message = inbox.poll(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) != null) {
+                if (type.isInstance(message) && match.test(type.cast(message))) {
+                    return type.cast(message);
+                }
+                if (System.nanoTime() >= deadline) {
+                    break;
+                }
+            }
+            return fail("Timed out waiting for " + type.getSimpleName());
         }
     }
 
     @Test
+    void trainingConsoleChangesOnlyTheRequesterAndResetRestoresTheirConfirmedBuild() throws Exception {
+        try (var mediator = new ServerLobbyMediator()) {
+            var router = new MessageRouter(mediator);
+            Participant host = new Participant();
+            Participant guest = new Participant();
+            router.route(host.session, new CreateLobby("Host", ArenaId.TRAINING));
+            router.route(guest.session, new JoinLobby(host.session.lobbyCode, "Guest"));
+            router.route(host.session, new SelectCharacter("GOGIS", StatAllocation.DEFAULT));
+            router.route(guest.session, new SelectCharacter("GOGIS", new StatAllocation(125, 125, 50)));
+            assertFalse(console(router, guest, "reset").success());
+            router.route(host.session, new StartGame());
+            WorldSnapshot initial = host.await(WorldSnapshot.class, value -> value.players().size() == 2);
+            double spawnX = player(initial, guest).x();
+
+            assertEquals(new ConsoleResult(true, "health set to 237%"), console(router, guest, "/STAT health 237"));
+            WorldSnapshot buffed = host.await(WorldSnapshot.class, value -> player(value, guest).maxHealth() == 237);
+            assertEquals(237, player(buffed, guest).health());
+            assertEquals(100, player(buffed, host).maxHealth());
+            assertTrue(host.messages.stream().noneMatch(ConsoleResult.class::isInstance));
+            assertFalse(console(router, guest, "stat health 1001").success());
+            assertFalse(console(router, guest, "stat health 2.5").success());
+            assertFalse(console(router, guest, "stat strength 250").success());
+            assertTrue(console(router, guest, "help").message().contains("stat <health|speed|jump> <number|random>"));
+
+            ConsoleResult random = console(router, guest, "stat jump random");
+            assertTrue(random.success());
+            assertTrue(random.message().matches("jump set to ([1-9][0-9]{0,2}|1000)%"));
+            assertTrue(console(router, guest, "stat speed 175").success());
+            router.route(guest.session, new InputState(0, true, false, false, false, false));
+            WorldSnapshot moving = guest.await(WorldSnapshot.class, value -> player(value, guest).x() < spawnX);
+            assertEquals(-455, player(moving, guest).velocityX(), 1e-9);
+            assertEquals(237, player(moving, guest).maxHealth());
+
+            router.route(guest.session, new InputState(1, false, false, false, false, false));
+            assertTrue(console(router, guest, "reset").success());
+            WorldSnapshot reset = host.await(WorldSnapshot.class, value -> value.tick() > moving.tick()
+                    && player(value, guest).maxHealth() == 125);
+            assertEquals(spawnX, player(reset, guest).x());
+            assertEquals(125, player(reset, guest).health());
+            router.route(guest.session, new InputState(2, true, false, false, false, false));
+            WorldSnapshot restored = guest.await(WorldSnapshot.class,
+                    value -> value.tick() > reset.tick() && player(value, guest).velocityX() < 0);
+            assertEquals(-325, player(restored, guest).velocityX(), 1e-9);
+        }
+    }
+
+    @Test
+    void combatAndTrainingLobbiesRunTogetherAndKeepTheirSelectedRules() throws Exception {
+        try (var mediator = new ServerLobbyMediator()) {
+            var router = new MessageRouter(mediator);
+            Participant combat = new Participant();
+            Participant training = new Participant();
+            Participant guest = new Participant();
+            Participant browser = new Participant();
+            var defaultRequest = new JsonMessageCodec().decode(
+                    "{\"type\":\"CREATE_LOBBY\",\"nickname\":\"Combat host\"}");
+            router.route(combat.session, defaultRequest);
+            router.route(training.session, new CreateLobby("Training host", ArenaId.TRAINING));
+            router.route(browser.session, new ListLobbies(null));
+            List<LobbySummary> rooms = browser.last(LobbyList.class).rooms();
+            assertEquals(2, rooms.size());
+            assertEquals(ArenaId.COMBAT, rooms.stream().filter(room -> room.code().equals(combat.session.lobbyCode))
+                    .findFirst().orElseThrow().arenaType());
+            assertEquals(ArenaId.TRAINING, rooms.stream().filter(room -> room.code().equals(training.session.lobbyCode))
+                    .findFirst().orElseThrow().arenaType());
+
+            router.route(guest.session, new JoinLobby(training.session.lobbyCode, "Guest"));
+            assertEquals(ArenaId.TRAINING, guest.last(LobbyState.class).arenaType());
+            for (Participant member : List.of(combat, training, guest)) {
+                router.route(member.session, new SelectCharacter("GOGIS", StatAllocation.DEFAULT));
+            }
+            router.route(combat.session, new StartGame());
+            router.route(training.session, new StartGame());
+            assertEquals(ArenaId.COMBAT, combat.last(LobbyState.class).arenaType());
+            assertEquals(ArenaId.TRAINING, guest.last(LobbyState.class).arenaType());
+            assertEquals(new ConsoleResult(false, "The console is available only in Training"),
+                    console(router, combat, "stat health 900"));
+            assertTrue(console(router, guest, "stat health 237").success());
+
+            WorldSnapshot combatView = combat.await(WorldSnapshot.class, value -> value.players().size() == 1);
+            assertEquals("combat", combatView.arena().arenaType());
+            assertEquals(2, combatView.npcs().size());
+            assertEquals(100, player(combatView, combat).maxHealth());
+            WorldSnapshot trainingView = training.await(WorldSnapshot.class,
+                    value -> value.players().size() == 2 && player(value, guest).maxHealth() == 237);
+            assertEquals("training", trainingView.arena().arenaType());
+            assertTrue(trainingView.npcs().isEmpty());
+            assertEquals(100, player(trainingView, training).maxHealth());
+        }
+    }
+
+    private static ConsoleResult console(MessageRouter router, Participant participant, String line)
+            throws InterruptedException {
+        router.route(participant.session, new ConsoleRequest(line));
+        return participant.await(ConsoleResult.class, value -> true);
+    }
+
+    private static PlayerSnapshot player(WorldSnapshot snapshot, Participant participant) {
+        return snapshot.players().stream().filter(player -> player.playerId().equals(participant.session.playerId))
+                .findFirst().orElseThrow();
+    }
+
+    @Test
     void mediatorControlsMembershipPermissionsCapacityAndClosure() {
-        try (var mediator = new ServerLobbyMediator(ArenaSelection.create("training", null))) {
+        try (var mediator = new ServerLobbyMediator()) {
             Participant host = new Participant();
             mediator.create(host.session, new CreateLobby("Host"));
             String code = host.last(LobbyState.class).code();
@@ -60,7 +185,7 @@ class ServerLobbyMediatorTest {
 
     @Test
     void browserPaginatesOpenRoomsAndOmitsFullAndRunningRooms() {
-        try (var mediator = new ServerLobbyMediator(ArenaSelection.create("training", null))) {
+        try (var mediator = new ServerLobbyMediator()) {
             List<String> expected = new java.util.ArrayList<>();
             for (int index = 0; index < LobbyList.PAGE_SIZE + 3; index++) {
                 var host = new Participant();
@@ -98,7 +223,7 @@ class ServerLobbyMediatorTest {
 
     @Test
     void simultaneousJoinsNeverOverfillAndStartJoinRaceIsAtomic() throws Exception {
-        try (var mediator = new ServerLobbyMediator(ArenaSelection.create("training", null));
+        try (var mediator = new ServerLobbyMediator();
                 var workers = Executors.newFixedThreadPool(8)) {
             Participant host = new Participant();
             mediator.create(host.session, new CreateLobby("Host"));

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -16,6 +17,7 @@ import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyList;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbySummary;
 
@@ -25,6 +27,9 @@ final class RoomBrowserPanel extends JPanel {
     private final JButton joinSelected = new JButton("Join selected");
     private final JButton joinByCode = new JButton("Join by code");
     private final JButton create = new JButton("Create room");
+    private final JComboBox<ArenaChoice> arena = new JComboBox<>(new ArenaChoice[]{
+            new ArenaChoice(ArenaId.COMBAT), new ArenaChoice(ArenaId.TRAINING)
+    });
     private final JButton refresh = new JButton("Refresh");
     private final JButton previous = new JButton("Previous");
     private final JButton next = new JButton("Next");
@@ -34,7 +39,7 @@ final class RoomBrowserPanel extends JPanel {
     private boolean hasMore;
     private boolean busy;
 
-    RoomBrowserPanel(Runnable createRoom, Consumer<String> joinRoom, Consumer<String> loadPage) {
+    RoomBrowserPanel(Consumer<ArenaId> createRoom, Consumer<String> joinRoom, Consumer<String> loadPage) {
         super(new BorderLayout(10, 12));
         setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
         JLabel title = new JLabel("Available rooms");
@@ -62,15 +67,21 @@ final class RoomBrowserPanel extends JPanel {
         actions.add(code);
         actions.add(joinByCode);
         actions.add(joinSelected);
-        actions.add(create);
-        footer.add(actions, BorderLayout.SOUTH);
+        footer.add(actions, BorderLayout.CENTER);
+        JPanel creation = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JLabel arenaLabel = new JLabel("Arena");
+        arenaLabel.setLabelFor(arena);
+        creation.add(arenaLabel);
+        creation.add(arena);
+        creation.add(create);
+        footer.add(creation, BorderLayout.SOUTH);
         add(footer, BorderLayout.SOUTH);
 
         table.getSelectionModel().addListSelectionListener(event -> updateActions());
         joinSelected.addActionListener(event -> joinRoom.accept(model.rooms.get(table.getSelectedRow()).code()));
         joinByCode.addActionListener(event -> joinRoom.accept(code.getText()));
         code.addActionListener(event -> joinByCode.doClick());
-        create.addActionListener(event -> createRoom.run());
+        create.addActionListener(event -> createRoom.accept(arena.getItemAt(arena.getSelectedIndex()).id()));
         refresh.addActionListener(event -> {
             resetPages();
             loadPage.accept(null);
@@ -118,6 +129,7 @@ final class RoomBrowserPanel extends JPanel {
         code.setEnabled(!busy);
         joinByCode.setEnabled(!busy);
         joinSelected.setEnabled(!busy && table.getSelectedRow() >= 0);
+        arena.setEnabled(!busy);
         create.setEnabled(!busy);
         refresh.setEnabled(!busy);
         previous.setEnabled(!busy && cursors.size() > 1);
@@ -125,7 +137,7 @@ final class RoomBrowserPanel extends JPanel {
     }
 
     private static final class RoomTable extends AbstractTableModel {
-        private static final String[] COLUMNS = {"Host", "Code", "Players"};
+        private static final String[] COLUMNS = {"Host", "Code", "Arena", "Players"};
         private List<LobbySummary> rooms = List.of();
 
         @Override public int getRowCount() { return rooms.size(); }
@@ -138,7 +150,8 @@ final class RoomBrowserPanel extends JPanel {
             return switch (column) {
                 case 0 -> room.hostNickname();
                 case 1 -> room.code();
-                case 2 -> room.playerCount() + "/4";
+                case 2 -> ArenaChoice.label(room.arenaType());
+                case 3 -> room.playerCount() + "/4";
                 default -> throw new IndexOutOfBoundsException(column);
             };
         }

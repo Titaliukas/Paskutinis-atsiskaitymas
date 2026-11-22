@@ -1,5 +1,6 @@
 package lt.ktu.paskutinisatsiskaitymas.server;
 
+import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleRequest;
 import lt.ktu.paskutinisatsiskaitymas.protocol.CreateLobby;
 import lt.ktu.paskutinisatsiskaitymas.protocol.JoinLobby;
 import lt.ktu.paskutinisatsiskaitymas.protocol.InputState;
@@ -15,6 +16,7 @@ interface LobbyMediator extends AutoCloseable {
     void leave(ConnectionSession participant);
     void start(ConnectionSession participant);
     void input(ConnectionSession participant, InputState input);
+    void console(ConnectionSession participant, ConsoleRequest request);
     void disconnected(ConnectionSession participant);
     @Override void close();
 }

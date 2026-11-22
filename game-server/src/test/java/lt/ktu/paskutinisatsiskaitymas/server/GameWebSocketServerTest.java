@@ -48,11 +48,9 @@ class GameWebSocketServerTest {
 
     @Test
     void examinatorInputSnapshotAndProneDamageAreAuthoritativeAndLobbyScoped() throws Exception {
-        server.close();
-        server = new GameWebSocketServer(new InetSocketAddress("127.0.0.1", 0), ArenaSelection.create("training", null));
-        server.start(); server.awaitStarted(Duration.ofSeconds(5));
         Peer owner = connect("/game");
-        admit(owner, new CreateLobby("Inspector"), new SelectCharacter("VACIJUS", StatAllocation.DEFAULT));
+        admit(owner, new CreateLobby("Inspector", ArenaId.TRAINING),
+                new SelectCharacter("VACIJUS", StatAllocation.DEFAULT));
         Welcome inspector = owner.receive(Welcome.class, value -> true);
         Peer standing = connect("/game");
         admit(standing, new CreateLobby("Standing"));
@@ -61,7 +59,7 @@ class GameWebSocketServerTest {
         admit(dodge, new CreateLobby("Dodge"));
         Welcome dodgeId = dodge.receive(Welcome.class, value -> true);
         Peer isolated = connect("/game");
-        isolated.send(new CreateLobby("Isolated"));
+        isolated.send(new CreateLobby("Isolated", ArenaId.TRAINING));
         Welcome isolatedId = isolated.receive(Welcome.class, value -> true);
         confirm(isolated, defaultSelection());
         isolated.send(new StartGame());
@@ -98,7 +96,7 @@ class GameWebSocketServerTest {
 
     @BeforeEach
     void start() throws Exception {
-        server = new GameWebSocketServer(new InetSocketAddress("127.0.0.1", 0), ArenaSelection.create("combat", null));
+        server = new GameWebSocketServer(new InetSocketAddress("127.0.0.1", 0));
         server.start();
         server.awaitStarted(Duration.ofSeconds(5));
         http = HttpClient.newHttpClient();
@@ -121,14 +119,8 @@ class GameWebSocketServerTest {
 
     @Test
     void trainingSelectionReachesTheRealLoopAndWireWithoutNPCs() throws Exception {
-        server.close();
-        assertTrue(server.isGameLoopTerminated());
-        server = new GameWebSocketServer(new InetSocketAddress("127.0.0.1", 0),
-                ArenaSelection.create("training", null));
-        server.start();
-        server.awaitStarted(Duration.ofSeconds(5));
         Peer peer = connect("/game");
-        admit(peer, new CreateLobby("Training"));
+        admit(peer, new CreateLobby("Training", ArenaId.TRAINING));
         peer.receive(Welcome.class, value -> true);
         startGame();
         WorldSnapshot snapshot = peer.receive(WorldSnapshot.class, value -> value.players().size() == 1);
@@ -315,6 +307,7 @@ class GameWebSocketServerTest {
         fragmented.socket.sendText("\"nickname\":\"Fragmented\"}", true)
                 .get(5, TimeUnit.SECONDS);
         assertEquals("Fragmented", fragmented.receive(Welcome.class, value -> true).nickname());
+        assertEquals(ArenaId.COMBAT, fragmented.receive(LobbyState.class, value -> true).arenaType());
 
         Peer wrongPath = connect("/other");
         assertEquals(1008, wrongPath.closed.get(5, TimeUnit.SECONDS));

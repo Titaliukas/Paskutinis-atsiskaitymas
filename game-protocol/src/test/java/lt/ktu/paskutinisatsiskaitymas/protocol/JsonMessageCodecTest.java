@@ -40,7 +40,7 @@ class JsonMessageCodecTest {
 
     @Test
     void usesStableWireNamesWithoutJavaClassNames() throws Exception {
-        assertEquals("{\"type\":\"CREATE_LOBBY\",\"nickname\":\"Player\"}",
+        assertEquals("{\"type\":\"CREATE_LOBBY\",\"nickname\":\"Player\",\"arenaType\":null}",
                 codec.encode(new CreateLobby("Player")));
         assertEquals(new Ping("a"), codec.decode("{\"type\":\"PING\",\"requestId\":\"a\"}"));
         assertTrue(codec.encode(new InputState(0, false, true, false, false, false)).contains("\"type\":\"INPUT\""));

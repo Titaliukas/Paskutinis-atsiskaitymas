@@ -185,14 +185,14 @@ paints no head in the world, partial entry is clipped at the arena boundary, and
 
 For a desktop check:
 
-1. Start Training with `java -Dgame.arena=training -jar game-server/target/game-server.jar`.
-2. Open two clients, select characters, create/join the same code, then have the host start.
+1. Start the server with `java -jar game-server/target/game-server.jar`.
+2. Open two clients. Create a Training room, join by code, confirm both characters, then have the host start.
 3. Before activation, confirm no idle heads are visible and each card shows EX status below Stress. Press L
    once: both clients see entry from above the arena to center, inspection, acquisition, half-second aim, then one laser at
    the standing guest. A VACIJUS owner deals 30 damage. Cooldown starts at 30 s on acceptance; holding L does not repeat.
 4. On a later activation, make the guest prone during AIM. Its lock is abandoned and it receives no hit. Try
    the owner entering prone during flight, inspection, aim or firing: the sequence cancels without refund.
-5. Repeat in Combat with NPCs and projectiles, checking individual sequential shots and detached impacts.
+5. Repeat in a Combat room with NPCs and projectiles, checking individual sequential shots and detached impacts.
    Check ordinary attacks still damage prone players, shields still work, and another lobby remains isolated.
 6. Close clients and stop the server. Host departure still closes only that host's lobby.
 

@@ -20,7 +20,11 @@ public record CharacterBuild(int healthPercent, int speedPercent, int jumpHeight
     }
 
     public int maxHealth() {
-        return (int) Math.round(GameConstants.MAX_HEALTH * healthPercent / 100.0);
+        return healthAtPercent(healthPercent);
+    }
+
+    static int healthAtPercent(int percent) {
+        return (int) Math.max(1, Math.round(GameConstants.MAX_HEALTH * (percent / 100.0)));
     }
 
     public double speedMultiplier() {

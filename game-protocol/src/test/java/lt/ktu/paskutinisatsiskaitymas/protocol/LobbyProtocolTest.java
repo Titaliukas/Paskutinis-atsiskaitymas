@@ -11,14 +11,16 @@ class LobbyProtocolTest {
     @Test
     void roundTripsEveryLobbyMessageWithExplicitNames() throws Exception {
         UUID host = UUID.randomUUID();
-        List<Message> messages = List.of(new CreateLobby("Host"), new SelectCharacter("GOGIS", new StatAllocation(75, 125, 100)),
+        List<Message> messages = List.of(new CreateLobby("Host"),
+                new CreateLobby("Host", ArenaId.COMBAT), new CreateLobby("Host", ArenaId.TRAINING),
+                new SelectCharacter("GOGIS", new StatAllocation(75, 125, 100)),
                 new LeaveLobby(), new ListLobbies(null), new ListLobbies("abc123"),
-                new LobbyList(List.of(new LobbySummary("ABC123", "Host", 1)), false),
+                new LobbyList(List.of(new LobbySummary("ABC123", "Host", 1, ArenaId.TRAINING)), false),
                 new JoinLobby("abc123", "Guest"), new StartGame(),
                 new LobbyState("ABC123", host, LobbyState.Phase.WAITING,
                         List.of(new LobbyMember(host, 0, "Host", null))),
                 new LobbyState("ABC123", host, LobbyState.Phase.RUNNING,
-                        List.of(new LobbyMember(host, 0, "Host", "GOGIS"))),
+                        List.of(new LobbyMember(host, 0, "Host", "GOGIS")), ArenaId.TRAINING),
                 new LobbyClosed("The host left."));
         for (Message message : messages) {
             String json = codec.encode(message);
@@ -28,6 +30,27 @@ class LobbyProtocolTest {
         assertEquals("ABC123", new JoinLobby("  abc123  ", "Guest").code());
         assertEquals(new JoinLobby("ABC123", "Guest"), codec.decode(
                 "{\"type\":\"JOIN_LOBBY\",\"code\":\"abc123\",\"nickname\":\"Guest\"}"));
+    }
+
+    @Test
+    void validatesArenaIdsAndKeepsTheWireNamesLowercase() throws Exception {
+        var training = new CreateLobby("Host", ArenaId.TRAINING);
+        assertEquals("{\"type\":\"CREATE_LOBBY\",\"nickname\":\"Host\",\"arenaType\":\"training\"}",
+                codec.encode(training));
+        assertEquals(new CreateLobby("Host"),
+                codec.decode("{\"type\":\"CREATE_LOBBY\",\"nickname\":\"Host\"}"));
+        assertThrows(ProtocolException.class, () ->
+                codec.decode("{\"type\":\"CREATE_LOBBY\",\"arenaType\":\"training\"}"));
+        for (String invalid : List.of("\"TRAINING\"", "\"unknown\"", "\"\"", "1", "true", "{}", "[]")) {
+            assertThrows(ProtocolException.class, () ->
+                    codec.decode("{\"type\":\"CREATE_LOBBY\",\"nickname\":\"Host\",\"arenaType\":" + invalid + "}"));
+        }
+        String listing = codec.encode(new LobbyList(List.of(new LobbySummary("ABC123", "Host", 1)), false));
+        assertThrows(ProtocolException.class, () -> codec.decode(listing.replace("\"combat\"", "null")));
+        var hostId = UUID.randomUUID();
+        String waiting = codec.encode(new LobbyState("ABC123", hostId, LobbyState.Phase.WAITING,
+                List.of(new LobbyMember(hostId, 0, "Host", null))));
+        assertThrows(ProtocolException.class, () -> codec.decode(waiting.replace("\"combat\"", "\"unknown\"")));
     }
 
     @Test

@@ -5,22 +5,16 @@ import lt.ktu.paskutinisatsiskaitymas.domain.ArenaDirector;
 import lt.ktu.paskutinisatsiskaitymas.domain.CombatArenaBuilder;
 import lt.ktu.paskutinisatsiskaitymas.domain.IArenaBuilder;
 import lt.ktu.paskutinisatsiskaitymas.domain.TrainingArenaBuilder;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
 
-/** One startup choice per server. JVM property wins over environment, including invalid/empty values. */
+/** Builds an arena for a newly created lobby, with Combat as the fallback. */
 final class ArenaSelection {
     private ArenaSelection() { }
 
-    static Arena fromEnvironment() {
-        return create(System.getProperty("game.arena"), System.getenv("GAME_ARENA"));
-    }
-
-    static Arena create(String property, String environment) {
-        String value = property != null ? property : environment != null ? environment : "combat";
-        IArenaBuilder builder = switch (value) {
-            case "combat" -> new CombatArenaBuilder();
-            case "training" -> new TrainingArenaBuilder();
-            default -> throw new IllegalArgumentException(
-                    "Invalid game.arena / GAME_ARENA '" + value + "': expected combat or training");
+    static Arena create(ArenaId arenaType) {
+        IArenaBuilder builder = switch (arenaType == null ? ArenaId.COMBAT : arenaType) {
+            case COMBAT -> new CombatArenaBuilder();
+            case TRAINING -> new TrainingArenaBuilder();
         };
         return new ArenaDirector().construct(builder);
     }

@@ -12,6 +12,7 @@ import lt.ktu.paskutinisatsiskaitymas.application.AuthoritativeGameLoop;
 import lt.ktu.paskutinisatsiskaitymas.application.BoundedCommandQueue;
 import lt.ktu.paskutinisatsiskaitymas.application.GameCommand;
 import lt.ktu.paskutinisatsiskaitymas.application.MatchController;
+import lt.ktu.paskutinisatsiskaitymas.application.TrainingConsoleCommand;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameConstants;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameSession;
 import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
@@ -60,6 +61,12 @@ final class GameRuntime implements AutoCloseable {
 
     BoundedCommandQueue<GameCommand> commands() {
         return commands;
+    }
+
+    boolean offerConsole(TrainingConsoleCommand command) {
+        // Keep space for lifecycle work even when many console requests are queued together.
+        // Only input is replaceable if the queue later fills.
+        return commands.size() < COMMAND_QUEUE_CAPACITY - 2 * GameConstants.MAX_PLAYERS && commands.offer(command);
     }
 
     void start() {

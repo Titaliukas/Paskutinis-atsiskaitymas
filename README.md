@@ -4,12 +4,12 @@ A small platform game for up to four players, built for a university Object-Orie
 The Java 25 server owns movement and collision state; Swing clients send keyboard/controller intent and render authoritative
 JSON snapshots with Java2D sprites and primitive fallbacks.
 
-Each server runs one selected 960×540 arena: **Combat** (default, six surfaces, two student NPCs and a paired
+Each room has a 960×540 arena selected by the host at creation: **Combat** (default, six surfaces, two student NPCs and a paired
 side passage) or **Training** (stadium background, ground and two moving platforms, no NPCs or passage). Both support up to four players,
 character/stat selection, combat, items, stress and respawn. Players create or join independent four-player
 rooms from a browser or by code, then choose and confirm a character. The host starts the game; starting closes entry, including
 reconnects. If the host leaves, the lobby closes for everyone. There is no persistence, authentication or match
-results. The arena recipe is selected at startup for every lobby; clients cannot switch arenas during play. See [Builder and arenas](docs/builder-arenas.md) for the approved
+results. Combat and Training rooms can run on the same server. See [Builder and arenas](docs/builder-arenas.md) for the
 UML mapping, coordinates and verification.
 
 ## Stack and architecture
@@ -109,7 +109,7 @@ Both JARs include their runtime dependencies. A working server alone does not pr
 the reactor builds the server before the client, and `clean` deletes previous build outputs. If the build fails,
 fix the reported error and rerun the full command before launching. Test skipping is not required.
 
-Terminal 1 — start the default Combat server and leave it running:
+Terminal 1 — start the server and leave it running:
 
 ```sh
 java -jar game-server/target/game-server.jar
@@ -126,7 +126,8 @@ cd /path/to/Paskutinis-atsiskaitymas
 java -jar game-client/target/game-client.jar ws://localhost:8080/game Alice
 ```
 
-On Alice's client, click **Connect** to open **Available rooms**, then click **Create room**.
+On Alice's client, click **Connect** to open **Available rooms**, choose **Combat** or **Training** in the
+**Arena** menu, then click **Create room**. The room list and room header display the arena.
 The host can click **Copy code** beside the room code while choosing or in the waiting room.
 
 Terminal 3 — an optional second player, **before Alice clicks Start game**:
@@ -141,14 +142,24 @@ java -jar game-client/target/game-client.jar ws://localhost:8080/game Bob
 On Bob's client, click **Connect**, select Alice's room and click **Join selected**, or paste the room code
 and click **Join by code**. Repeat in additional terminals with other nicknames for up to four players total.
 
-To use Training, start the server with `java -Dgame.arena=training -jar game-server/target/game-server.jar`
-instead. Alternatively use `GAME_ARENA=training java -jar game-server/target/game-server.jar`. The `game.arena` JVM
-property overrides `GAME_ARENA`; only `combat` and `training` are accepted. An invalid value fails startup.
-Stop the current server before starting the other arena on the same port.
-
 After entering a room, choose a character, adjust its stats, and click **Confirm character**. The waiting
 room shows confirmed portraits and marks members who are still choosing. The host can click **Start game**
 when all current players have confirmed. One to four players may start. See [Mediator and lobbies](docs/mediator-lobbies.md).
+
+In a running **Training** game, press `/` or click **/ Console** to open the console. Press Enter to run a
+command and Esc to return to the game. Each player can change their own character.
+
+| Command | Effect |
+| --- | --- |
+| `help` | Show the available game commands. |
+| `clear` | Clear the console history and restore the opening prompt. |
+| `stat health 237` | Set maximum health to 237% and refill health. |
+| `stat speed 175` | Set base movement speed to 175%. |
+| `stat jump random` | Pick a random base jump-height percentage. |
+| `reset` | Return to spawn, restore the confirmed stats and full health, and clear stress and temporary effects. |
+
+All three stats accept any whole percentage from 1 to 1000, or `random`. Training overrides survive normal
+respawns until you use `reset` or leave the game.
 
 Joining is closed once the game starts, even after a guest disconnects. **Leave room** returns to the browser.
 If the host leaves or loses connection, guests return to the browser with a closure message. Each lobby runs
@@ -185,11 +196,8 @@ with `Ctrl+C`. One to three clients also work; unused corners remain clear.
 ## Start the server with Docker Compose
 
 ```sh
-cp .env.example .env
 docker compose up --build -d game-server
 docker compose logs -f game-server
-# To use Training instead (restart/recreate the server):
-GAME_ARENA=training docker compose up -d game-server
 ```
 
 Press `Ctrl+C` to stop following logs, then start up to four Swing clients with the commands above. Compose uses
@@ -320,16 +328,16 @@ Circular paths, endpoint pauses, crushing damage and inherited jump momentum are
 
 ## Manual playable test
 
-1. Start Combat and four clients. Create one lobby and join the other three by code.
+1. Start the server and four clients. Create a Combat lobby and join the other three by code.
 2. Try a fifth client while waiting: it receives `LOBBY_FULL`. Have a guest leave, then reuse that slot.
    Start as host and check four distinct spawns and corner HUD cards. New joins now receive `LOBBY_STARTED`.
 3. With default stats, walk under the canopy, jump onto it, then the service platform and roof. Repeat from the other side.
 4. Walk outward into each ground-level opening. Check opposite-side arrival, continued movement, stable stress/health and no bouncing.
 5. Try both edges outside the opening height and at roof height: they remain closed. Check combat, items and respawn.
 6. Resize the window, including a non-16:9 size; compare debug outlines against the background.
-7. Ride both moving platforms in Combat; check reversals, jumping off and walking off. Restart with Training
-   and repeat; check its ground surface, four spawns, closed edges and no NPCs.
-8. Create and start a second lobby; verify its players and events never appear in the first.
+7. Ride both moving platforms in Combat and check reversals, jumping off and walking off.
+8. Create and start a Training lobby on the same server. Repeat the platform check and verify its ground surface,
+   four spawns, closed edges and lack of NPCs. Check that each lobby receives only its own players and events.
 9. Have the first host leave: its guests return to the room browser while the second lobby keeps playing.
 10. Stop the server and verify clients disconnect without freezing.
 
@@ -379,12 +387,10 @@ reverse proxy are required before exposing the server outside a trusted network.
 
 | Setting                            | Applies to        | Default                    | Purpose                                 |
 | ---------------------------------- | ----------------- | -------------------------- | --------------------------------------- |
-| `-Dgame.arena=<TYPE>`     | Server JVM        | `combat`                   | Arena; overrides GAME_ARENA             |
-| `GAME_ARENA` environment variable  | Server / Compose  | `combat`                   | Arena recipe for this server process    |
 | `-Dgame.debug.geometry=true`       | Client JVM        | `false`                    | Thin collision outlines                 |
 | `-Dgame.server.port=<PORT>`        | Direct server JVM | unset                      | Highest-precedence listening port       |
 | `SERVER_PORT` environment variable | Direct server JVM | `8080`                     | Listening port without the JVM property |
-| `SERVER_PORT` in `.env`            | Compose host      | `8080`                     | Host port mapped to container port 8080 |
+| `SERVER_PORT` environment variable | Compose host      | `8080`                     | Host port mapped to container port 8080 |
 | Client address/first argument      | Client            | `ws://localhost:8080/game` | Configurable WebSocket endpoint         |
 | Nickname/second argument           | Client            | `Player`                   | Display label, 1–32 characters          |
 
@@ -395,18 +401,18 @@ SERVER_PORT=9090 java -jar game-server/target/game-server.jar
 java -jar game-client/target/game-client.jar ws://localhost:9090/game Alice
 ```
 
-Alternatively use `java -Dgame.server.port=9090 -jar game-server/target/game-server.jar`. Direct Java execution
-does not read `.env`; `.env` controls Compose's published host port and arena selection.
+Alternatively use `java -Dgame.server.port=9090 -jar game-server/target/game-server.jar`.
 
 ## Protocol summary
 
 The `/game` endpoint accepts JSON text messages with explicit stable types:
 
-- `LIST_LOBBIES` / `LOBBY_LIST`: request and return a page of open rooms with host nicknames and player counts.
-- `CREATE_LOBBY` / `JOIN_LOBBY`: reserve a slot with a nickname. Joining also requires a six-character code.
+- `LIST_LOBBIES` / `LOBBY_LIST`: request and return a page of open rooms with host nicknames, arenas and player counts.
+- `CREATE_LOBBY`: reserve the host slot with a nickname and an optional `arenaType` (`combat` or `training`). An omitted or null arena selects Combat.
+- `JOIN_LOBBY`: reserve a guest slot with a nickname and a six-character code.
 - `WELCOME`: returns connection UUID, assigned player UUID, slot, and nickname.
 - `SELECT_CHARACTER`: confirms the chosen character and integer health, speed, and jump percentages.
-- `LOBBY_STATE`: publishes code, host ID, game phase, and roster. A null character means the member is still choosing.
+- `LOBBY_STATE`: publishes code, arena, host ID, game phase and roster. A null character means the member is still choosing.
 - `START_GAME`: starts the game and locks admission once the host and every guest have confirmed.
 - `LEAVE_LOBBY` / `LOBBY_CLOSED`: leave or acknowledge closure and return to the browser over the same connection.
 - `INPUT`: sends a monotonically sequenced complete left/right/jump/ranged/melee/examinator/prone state, never position or velocity.

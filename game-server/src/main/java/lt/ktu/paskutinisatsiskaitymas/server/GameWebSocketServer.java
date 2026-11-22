@@ -4,7 +4,6 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.List;
-import lt.ktu.paskutinisatsiskaitymas.domain.Arena;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ErrorMessage;
@@ -25,13 +24,9 @@ public final class GameWebSocketServer extends WebSocketServer implements AutoCl
     private final CompletableFuture<Void> started = new CompletableFuture<>();
 
     public GameWebSocketServer(InetSocketAddress address) {
-        this(address, ArenaSelection.fromEnvironment());
-    }
-
-    public GameWebSocketServer(InetSocketAddress address, Arena arena) {
         // Bound frames and reassembled messages as well as decoded JSON text.
         super(address, 2, List.of(new Draft_6455(List.of(), JsonMessageCodec.MAX_MESSAGE_CHARACTERS * 4)));
-        mediator = new ServerLobbyMediator(arena);
+        mediator = new ServerLobbyMediator();
         router = new MessageRouter(mediator);
         setConnectionLostTimeout(30);
     }

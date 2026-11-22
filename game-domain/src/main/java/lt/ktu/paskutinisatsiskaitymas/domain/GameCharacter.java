@@ -25,6 +25,9 @@ public final class GameCharacter implements PlatformPassenger, AutoTarget {
     private double stressLevel;
     private double slowRemaining;
     private int health;
+    private int maxHealth;
+    private double speedMultiplier;
+    private double jumpHeightMultiplier;
     private boolean prone;
     private long respawnSequence;
     private long proneSequence;
@@ -44,7 +47,8 @@ public final class GameCharacter implements PlatformPassenger, AutoTarget {
         this.slot = slot;
         this.characterType = Objects.requireNonNull(characterType, "characterType");
         this.build = Objects.requireNonNull(build, "build");
-        this.health = build.maxHealth();
+        restoreBuild();
+        this.health = maxHealth;
         this.spawn = Objects.requireNonNull(spawn, "spawn");
         this.facing = slot % 2 == 0 ? 1 : -1;
         this.x = spawn.x();
@@ -71,10 +75,10 @@ public final class GameCharacter implements PlatformPassenger, AutoTarget {
             facing = direction;
         }
 
-        velocityX = direction * GameConstants.MOVE_SPEED * build.speedMultiplier() * stats.speedMultiplier()
+        velocityX = direction * GameConstants.MOVE_SPEED * speedMultiplier * stats.speedMultiplier()
                 * (slowRemaining > 0 ? GameConstants.PROJECTILE_SLOW_MULTIPLIER : 1.0);
         if (input.jumpRequested() && grounded && !prone) {
-            velocityY = -GameConstants.JUMP_SPEED * Math.sqrt(build.jumpHeightMultiplier() * stats.jumpMultiplier());
+            velocityY = -GameConstants.JUMP_SPEED * Math.sqrt(jumpHeightMultiplier * stats.jumpMultiplier());
             grounded = false;
         }
 
@@ -236,10 +240,33 @@ public final class GameCharacter implements PlatformPassenger, AutoTarget {
         return true;
     }
 
+    void setTrainingStat(TrainingStat stat, int percent) {
+        switch (stat) {
+            case HEALTH -> {
+                maxHealth = CharacterBuild.healthAtPercent(percent);
+                health = maxHealth;
+            }
+            case SPEED -> speedMultiplier = percent / 100.0;
+            case JUMP -> jumpHeightMultiplier = percent / 100.0;
+        }
+    }
+
+    void resetTraining() {
+        restoreBuild();
+        stressLevel = 0;
+        respawn();
+    }
+
+    private void restoreBuild() {
+        maxHealth = build.maxHealth();
+        speedMultiplier = build.speedMultiplier();
+        jumpHeightMultiplier = build.jumpHeightMultiplier();
+    }
+
     private void respawn() {
         respawnSequence++;
         prone = false;
-        health = build.maxHealth();
+        health = maxHealth;
         x = spawn.x();
         y = spawn.y();
         velocityX = 0;
@@ -277,7 +304,7 @@ public final class GameCharacter implements PlatformPassenger, AutoTarget {
 
     GameCharacterState state() {
         return new GameCharacterState(player.id(), slot, player.nickname(), x, y,
-                velocityX, velocityY, grounded, stats.shielded(), health, build.maxHealth(), stressLevel,
+                velocityX, velocityY, grounded, stats.shielded(), health, maxHealth, stressLevel,
                 characterType, slowRemaining > 0, prone);
     }
 

@@ -1,9 +1,9 @@
 # Builder ir dvi arenos
 
 Kiekviename lobby palaikomi iki 4 žaidėjų. Combat ir Training yra dvi įgyvendintos arenų konfigūracijos.
-Serverio procesas paleidimo metu pasirenka vieną arenos receptą, naudojamą visuose lobby. Kiekvienas lobby turi
-atskirą žaidimo sesiją ir kilpą, paleidžiamą šeimininkui paspaudus Start game. Arenos keitimas veikiančiame
-serveryje neįgyvendintas. Žr. [Mediator ir lobby](mediator-lobbies.md).
+Šeimininkas pasirenka arenos receptą kurdamas lobby. Tame pačiame serveryje gali veikti Combat ir Training lobby.
+Kiekvienas lobby turi atskirą žaidimo sesiją ir kilpą, paleidžiamą šeimininkui paspaudus Start game.
+Žr. [Mediator ir lobby](mediator-lobbies.md).
 
 ## Problema ir pasirinkimas
 
@@ -28,7 +28,7 @@ Director jį kviečia kiekvieną kartą. `List.copyOf` atskiria produktą nuo bu
 `Position`, `NPCSpawn`, `SidePassage` yra nekintami; `Platform.copyAt(...)` keičia tik naują kopiją.
 Platformų UUID lieka atskiri. Skirtingos sesijos iš tų pačių aprašų gauna savo platformų kopijas, NPC ir valdiklius.
 
-`ArenaSelection` serverio paleidimo metu vienoje vietoje pasirenka konkretų builderį ir perduoda jį Director.
+`ArenaSelection` kuriant lobby parenka konkretų builderį ir perduoda jį Director.
 Produktas perduodamas į `GameWebSocketServer` → `GameRuntime` → `GameSession` → esamą kilpą.
 `GameSession.createDefault()` taip pat naudoja Director su Combat builderiu.
 Sesija inicializacijos metu kiekvienam `NPCSpawn` kviečia esamą `spawnNPC(...)`; antros elgesio sistemos nėra.
@@ -178,17 +178,13 @@ Iš projekto šaknies, su Java 25:
 
 ```sh
 ./mvnw -B -ntp clean verify
-java -Dgame.arena=combat -jar game-server/target/game-server.jar
-# Arba, sustabdžius ankstesnį serverį:
-java -Dgame.arena=training -jar game-server/target/game-server.jar
+java -jar game-server/target/game-server.jar
 ```
 
-`game.arena` JVM nustatymas turi pirmenybę prieš `GAME_ARENA`; nenurodžius parenkama `combat`.
-Tiksliai leidžiamos mažosios reikšmės `combat`, `training`; tuščia ar nežinoma reikšmė sukelia aiškią klaidą.
+Kliente kurdami kambarį meniu **Arena** pasirinkite **Combat** arba **Training**.
+Kai kūrimo užklausoje nėra `arenaType` arba jo reikšmė yra `null`, serveris parenka `combat`.
 
 ```sh
-GAME_ARENA=training java -jar game-server/target/game-server.jar
-GAME_ARENA=training docker compose up --build -d game-server
 java -jar game-client/target/game-client.jar ws://localhost:8080/game Alice
 java -Dgame.debug.geometry=true -jar game-client/target/game-client.jar ws://localhost:8080/game Alice
 java -cp game-domain/target/game-domain.jar lt.ktu.paskutinisatsiskaitymas.domain.BuilderDemo

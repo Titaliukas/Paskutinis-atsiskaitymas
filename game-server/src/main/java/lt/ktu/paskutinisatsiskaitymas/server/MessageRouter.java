@@ -1,6 +1,7 @@
 package lt.ktu.paskutinisatsiskaitymas.server;
 
 import java.util.Objects;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleRequest;
 import lt.ktu.paskutinisatsiskaitymas.protocol.CreateLobby;
 import lt.ktu.paskutinisatsiskaitymas.protocol.JoinLobby;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LeaveLobby;
@@ -36,6 +37,8 @@ final class MessageRouter {
             mediator.start(session);
         } else if (message instanceof InputState input) {
             mediator.input(session, input);
+        } else if (message instanceof ConsoleRequest request) {
+            mediator.console(session, request);
         } else if (message instanceof Ping ping) {
             session.send(new Pong(ping.requestId()));
         } else {

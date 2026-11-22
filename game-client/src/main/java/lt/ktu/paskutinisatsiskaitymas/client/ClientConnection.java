@@ -11,6 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
 import lt.ktu.paskutinisatsiskaitymas.protocol.CreateLobby;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ErrorMessage;
 import lt.ktu.paskutinisatsiskaitymas.protocol.GameEventMessage;
@@ -28,6 +29,8 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.ProtocolException;
 import lt.ktu.paskutinisatsiskaitymas.protocol.SelectCharacter;
 import lt.ktu.paskutinisatsiskaitymas.protocol.StartGame;
 import lt.ktu.paskutinisatsiskaitymas.protocol.StatAllocation;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleRequest;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleResult;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Welcome;
 import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
 
@@ -88,9 +91,13 @@ public final class ClientConnection implements AutoCloseable {
         }
     }
 
-    public synchronized void createLobby(String nickname) {
+    public void createLobby(String nickname) {
+        createLobby(nickname, null);
+    }
+
+    public synchronized void createLobby(String nickname, ArenaId arenaType) {
         if (phase == ConnectionStatus.State.BROWSING) {
-            request(new CreateLobby(nickname));
+            request(new CreateLobby(nickname, arenaType));
         }
     }
 
@@ -179,6 +186,14 @@ public final class ClientConnection implements AutoCloseable {
         }
     }
 
+    synchronized boolean sendConsoleCommand(String line) {
+        if (phase == ConnectionStatus.State.CONNECTED && socket != null && pendingRequest == null) {
+            send(new ConsoleRequest(line));
+            return true;
+        }
+        return false;
+    }
+
     public synchronized void disconnect() {
         resetConnection();
         emit(ConnectionStatus.State.DISCONNECTED, "Disconnected");
@@ -224,6 +239,13 @@ public final class ClientConnection implements AutoCloseable {
     }
 
     private final ClientEvents incoming = new ClientEvents() {
+        @Override
+        public void onConsoleResult(ConsoleResult result) {
+            if (phase == ConnectionStatus.State.CONNECTED) {
+                observers.forEach(o -> o.onConsoleResult(result));
+            }
+        }
+
         @Override
         public void onLobbyList(LobbyList page) {
             if (!(pendingRequest instanceof ListLobbies)) {

@@ -43,7 +43,8 @@ final class RoomHeader extends JPanel {
 
     void showRoom(LobbyState state, UUID localPlayerId) {
         code = state.code();
-        codeLabel.setText("Room code: " + code + "   (" + state.members().size() + "/4)");
+        codeLabel.setText(ArenaChoice.label(state.arenaType()) + "   |   Room code " + code
+                + "   (" + state.members().size() + "/4)");
         copy.setVisible(state.hostId().equals(localPlayerId));
     }
 }

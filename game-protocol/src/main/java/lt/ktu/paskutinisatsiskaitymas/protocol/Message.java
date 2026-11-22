@@ -19,9 +19,13 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
     @JsonSubTypes.Type(value = Ping.class, name = "PING"),
     @JsonSubTypes.Type(value = Pong.class, name = "PONG"),
     @JsonSubTypes.Type(value = InputState.class, name = "INPUT"),
+    @JsonSubTypes.Type(value = ConsoleRequest.class, name = "CONSOLE_REQUEST"),
+    @JsonSubTypes.Type(value = ConsoleResult.class, name = "CONSOLE_RESULT"),
     @JsonSubTypes.Type(value = WorldSnapshot.class, name = "WORLD_SNAPSHOT"),
     @JsonSubTypes.Type(value = ErrorMessage.class, name = "ERROR"),
     @JsonSubTypes.Type(value = GameEventMessage.class, name = "GAME_EVENT")
 })
-public sealed interface Message permits CreateLobby, JoinLobby, ListLobbies, LobbyList, SelectCharacter, LeaveLobby, StartGame, LobbyState, LobbyClosed, Welcome, Ping, Pong, InputState, WorldSnapshot, ErrorMessage, GameEventMessage {
+public sealed interface Message permits CreateLobby, JoinLobby, ListLobbies, LobbyList, SelectCharacter, LeaveLobby,
+        StartGame, LobbyState, LobbyClosed, Welcome, Ping, Pong, InputState, ConsoleRequest, ConsoleResult,
+        WorldSnapshot, ErrorMessage, GameEventMessage {
 }

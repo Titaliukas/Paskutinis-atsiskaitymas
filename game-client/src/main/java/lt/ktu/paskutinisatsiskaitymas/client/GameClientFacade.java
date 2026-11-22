@@ -3,6 +3,8 @@ package lt.ktu.paskutinisatsiskaitymas.client;
 import java.net.URI;
 import java.util.Objects;
 import javax.swing.SwingUtilities;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleResult;
 import lt.ktu.paskutinisatsiskaitymas.protocol.GameEventMessage;
 import lt.ktu.paskutinisatsiskaitymas.protocol.StatAllocation;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Welcome;
@@ -79,8 +81,12 @@ public final class GameClientFacade implements AutoCloseable {
     }
 
     public void createLobby(String nickname) {
+        createLobby(nickname, null);
+    }
+
+    public void createLobby(String nickname, ArenaId arenaType) {
         requireEdt();
-        connection.createLobby(nickname);
+        connection.createLobby(nickname, arenaType);
     }
 
     public void joinLobby(String nickname, String code) {
@@ -123,6 +129,11 @@ public final class GameClientFacade implements AutoCloseable {
     public void sendInput(PlayerInput input) {
         requireEdt();
         connection.sendInput(input);
+    }
+
+    boolean sendConsoleCommand(String line) {
+        requireEdt();
+        return connection.sendConsoleCommand(line);
     }
 
     public void addObserver(ClientEvents observer) {
@@ -174,6 +185,11 @@ public final class GameClientFacade implements AutoCloseable {
             @Override
             public void onSnapshot(WorldSnapshot snapshot) {
                 dispatch(() -> observer.onSnapshot(snapshot));
+            }
+
+            @Override
+            public void onConsoleResult(ConsoleResult result) {
+                dispatch(() -> observer.onConsoleResult(result));
             }
 
             @Override

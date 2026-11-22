@@ -21,6 +21,7 @@ class LobbyClientTest {
         BlockingQueue<LobbyState> states = new LinkedBlockingQueue<>();
         BlockingQueue<ErrorMessage> errors = new LinkedBlockingQueue<>();
         BlockingQueue<LobbyClosed> closures = new LinkedBlockingQueue<>();
+        BlockingQueue<ConsoleResult> consoleResults = new LinkedBlockingQueue<>();
         CompletableFuture<ConnectionStatus> returnedToBrowser = new CompletableFuture<>();
         try (FacadeWebSocketPeer peer = new FacadeWebSocketPeer()) {
             SwingUtilities.invokeAndWait(() -> {
@@ -39,6 +40,10 @@ class LobbyClientTest {
                     @Override public void onLobbyClosed(LobbyClosed closure) {
                         assertTrue(SwingUtilities.isEventDispatchThread());
                         closures.add(closure);
+                    }
+                    @Override public void onConsoleResult(ConsoleResult result) {
+                        assertTrue(SwingUtilities.isEventDispatchThread());
+                        consoleResults.add(result);
                     }
                     @Override public void onConnectionStatus(ConnectionStatus status) {
                         assertTrue(SwingUtilities.isEventDispatchThread());
@@ -73,6 +78,7 @@ class LobbyClientTest {
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(facade.canUndoSelection());
                 facade.sendInput(new PlayerInput(true, false, true, false, false, true, true));
+                facade.sendConsoleCommand("reset");
                 facade.confirmCharacter();
                 facade.confirmCharacter();
             });
@@ -97,6 +103,11 @@ class LobbyClientTest {
                     facade.sendInput(new PlayerInput(false, false, false, false, false, true, true)));
             assertEquals(new InputState(0, false, false, false, false, false, true, true),
                     peer.received.poll(5, TimeUnit.SECONDS));
+            SwingUtilities.invokeAndWait(() -> facade.sendConsoleCommand("stat health 237"));
+            assertEquals(new ConsoleRequest("stat health 237"), peer.received.poll(5, TimeUnit.SECONDS));
+            ConsoleResult result = new ConsoleResult(true, "health set to 237%");
+            peer.send(result);
+            assertEquals(result, consoleResults.poll(5, TimeUnit.SECONDS));
             peer.send(new LobbyClosed("The host left. The lobby has closed."));
             assertNotNull(closures.poll(5, TimeUnit.SECONDS));
             assertEquals(new ListLobbies(null), peer.received.poll(5, TimeUnit.SECONDS));

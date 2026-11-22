@@ -133,9 +133,8 @@ See [Builder and arenas](builder-arenas.md).
 
 Players can run faster than NPCs, jump out of range, and use existing shields. Detection delay and fleeing leave
 room to observe the cycle rather than immediately trapping the player. Arena geometry is supplied by Builder
-recipes. The current capacity is up to four players in one shared session per server process. Combat has two
-NPCs; Training has none. Lobby, rooms and runtime arena switching are not implemented. The four-player capacity
-does not change the NPC algorithms or R1–R5 markers.
+recipes. Each room supports up to four players and gets its own session. The host chooses Combat or Training at
+room creation. Combat includes two NPCs, and Training has no NPCs.
 
 ## UML-to-code audit: attributes
 

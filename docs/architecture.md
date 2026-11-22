@@ -3,8 +3,8 @@
 The project is a Java 25 multi-module Maven build with one headless authoritative server and one Swing desktop
 process per player. Docker is only a server deployment boundary.
 
-Each server process supports multiple independent four-player lobbies. `ArenaSelection` chooses one arena
-recipe, Combat (default) or Training, through `game.arena` / `GAME_ARENA`; every lobby uses that recipe.
+Each server process supports multiple independent four-player lobbies. The host selects Combat or Training
+when creating a lobby. `ArenaSelection` uses Combat when a create request omits the arena or sends null.
 `GameWebSocketServer` owns a `ServerLobbyMediator`, which manages membership, host permissions, and message
 routing. Starting a lobby creates its own `GameRuntime` and loop-owned `GameSession`; waiting rooms do not
 simulate a world. Arena switching remains unsupported. See [Mediator and lobbies](mediator-lobbies.md)
@@ -61,17 +61,26 @@ world. `AuthoritativeGameLoop` is scheduled by one `authoritative-game-loop` exe
 advancing a fixed `1/60` second simulation step. Client sequence numbers discard delayed input, and a jump occurs
 only on a false-to-true input transition while the character is grounded.
 
-Each lobby reserves at most four slots. `LIST_LOBBIES` exposes waiting rooms with space. `CREATE_LOBBY`
-and `JOIN_LOBBY` reserve membership and return `WELCOME` followed by `LOBBY_STATE`. Once admitted, a
+Each lobby reserves at most four slots. `LIST_LOBBIES` exposes waiting rooms and their arenas. `CREATE_LOBBY`
+binds the arena to the lobby at creation. `CREATE_LOBBY` and `JOIN_LOBBY` reserve membership and return
+`WELCOME` followed by `LOBBY_STATE`, which includes the lobby's arena. Once admitted, a
 client sends `SELECT_CHARACTER` to confirm its build. The mediator retains each validated `JoinPlayerCommand`
 until the host sends `START_GAME` and every member has confirmed. It queues the joins, publishes `RUNNING`,
 and starts the runtime. World initialization, joins, inputs, and removals execute on that runtime's owner thread.
 
+In Training, `CONSOLE_REQUEST` carries one line of text. The mediator checks that the sender belongs to a running
+Training lobby and binds the request to that player's server-assigned ID. The application
+`TrainingConsoleInterpreter` parses `help`, `reset`, and `stat <health|speed|jump> <number|random>` into
+expressions. The stat expression evaluates a literal or random value and updates the character through the
+session. The game loop owns evaluation, including the random draw. A private `CONSOLE_RESULT` returns feedback
+to the requester, and the lobby's regular snapshots carry the resulting game state. The Swing console handles
+`clear` locally by restoring its opening prompt.
+
 A fifth waiting-room join receives `LOBBY_FULL`. Guest departure frees a waiting slot; replacement gets a fresh
 player UUID. Started lobbies reject every join with `LOBBY_STARTED`, including reconnects. A playing guest's
 departure queues `LeavePlayerCommand`. Host departure closes the entire lobby and schedules runtime cleanup
-outside callbacks and the mediator lock. Server shutdown waits for all cleanup workers. Slot 0/1 spawns remain
-x=180/738; slots 2/3 remain x=60/858. No gameplay rules changed.
+outside callbacks and the mediator lock. Server shutdown waits for all cleanup workers. Slots 0 through 3 spawn
+at x=180, 738, 60, and 858 respectively.
 
 Snapshots are immutable `ArenaSnapshot`, `PlatformSnapshot`, `PlayerSnapshot`, `ItemSnapshot`, and `NPCSnapshot`
 records. Player snapshots include stress; NPC snapshots include precise geometry, validated activity strings,
@@ -89,7 +98,7 @@ without importing domain constants; application/server reuse the domain limit wh
 stable slot corners: 0 top left, 1 top right, 2 bottom left, 3 bottom right. Cards have four accent colors, an
 aspect-preserving portrait, ellipsized nickname, current numeric stress, and a local white border/`(you)`. Width is
 capped at 248 pixels and constrained by panel width; resize recomputes placement. Notifications are centered at arena point `(480,480)`,
-using the world scale and offsets. No child controls or input interception were introduced. Departures clear their corner on the next
+using the world scale and offsets. Training adds a separate console overlay that takes focus while open. Departures clear their corner on the next
 snapshot; `clearGame` clears snapshot/local state and timers. Stress is absent from world labels and is not clamped
 or treated as a percentage/health. Existing damage/shield/NPC behavior remains unchanged.
 
@@ -100,7 +109,7 @@ character's renderer family through `CharacterFactories` and `CharacterSkin`. Ja
 ratio and uses nearest-neighbor scaling. Missing portraits draw a silhouette.
 
 `GameWebSocketServerTest` covers four independent players, fifth-player rejection and freed-slot replacement.
-`ArenaSelectionTest` checks both startup recipes and configuration precedence. Run
+`ArenaSelectionTest` checks both recipes and the Combat fallback. Run
 `./mvnw -B -ntp clean verify` for the current reactor verification; test counts from earlier feature reports
 are historical rather than a fixed project total.
 
@@ -184,7 +193,7 @@ complete contract, report markers, transition rules and demo.
 
 The sealed message vocabulary uses stable names: `LIST_LOBBIES`, `LOBBY_LIST`, `CREATE_LOBBY`, `JOIN_LOBBY`, `WELCOME`,
 `SELECT_CHARACTER`, `LEAVE_LOBBY`, `LOBBY_STATE`,
-`START_GAME`, `LOBBY_CLOSED`, `INPUT`, `WORLD_SNAPSHOT`, `PING`, `PONG`, `GAME_EVENT`, and `ERROR`. Jackson uses an explicit subtype allowlist rather than Java class names. The codec
+`START_GAME`, `LOBBY_CLOSED`, `INPUT`, `CONSOLE_REQUEST`, `CONSOLE_RESULT`, `WORLD_SNAPSHOT`, `PING`, `PONG`, `GAME_EVENT`, and `ERROR`. Jackson uses an explicit subtype allowlist rather than Java class names. The codec
 rejects unknown
 types/properties, duplicate keys, trailing JSON, malformed records, null messages, and oversized text.
 
@@ -294,13 +303,12 @@ and shuts down its HTTP client when the window closes.
 The Maven Wrapper pins Maven 3.9.11. Compiler release, Enforcer, CI, Docker, VS Code, and documentation use Java
 25. The multi-stage Dockerfile runs the full reactor verification and copies only the shaded server JAR into a
 non-root Java 25 runtime. Compose uses project `paskutinis-atsiskaitymas`, service `game-server`, image
-`paskutinis-atsiskaitymas-server:local`, host `SERVER_PORT` mapped to container port 8080, and `GAME_ARENA` defaulting
-to `combat`. `ArenaSelection` is the single startup switch; its selected product reaches GameRuntime/GameSession
-before the owner loop starts. No live world state is changed by WebSocket callbacks.
+`paskutinis-atsiskaitymas-server:local`, and host `SERVER_PORT` mapped to container port 8080. Each lobby passes its selected arena
+to `GameRuntime`, which creates the `GameSession` on the owner thread.
 
 ## Extension points
 
 Future slices can add more platform geometry to `Arena`, new application commands, versioned snapshot fields,
 and client interpolation without changing transport ownership. Existing Singleton, ItemFactory, Observer, platform Prototype and Template Method, Strategy, Adapter, Abstract Factory, Decorator and
 Command and Facade behavior remain intact. Player combat, projectiles and respawn are already implemented. Scoring,
-persistence, authentication, match results, runtime arena switching, lobbies/rooms and unrelated patterns remain outside this slice.
+persistence, authentication, match results and runtime arena switching remain future work.

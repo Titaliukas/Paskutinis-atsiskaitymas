@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import lt.ktu.paskutinisatsiskaitymas.domain.ArenaType;
 import lt.ktu.paskutinisatsiskaitymas.domain.AttackType;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameSession;
 import lt.ktu.paskutinisatsiskaitymas.domain.MovementInput;
@@ -38,7 +39,20 @@ public final class MatchController {
             if (tracker != null) {
                 tracker.update(input);
             }
+        } else if (command instanceof TrainingConsoleCommand console) {
+            console.reply().accept(evaluateConsole(console));
         }
+    }
+
+    private TrainingConsoleCommand.Result evaluateConsole(TrainingConsoleCommand console) {
+        if (session.arena().type() != ArenaType.TRAINING) {
+            return new TrainingConsoleCommand.Result(false, "The console is available only in Training");
+        }
+        if (!inputByPlayer.containsKey(console.playerId())) {
+            return new TrainingConsoleCommand.Result(false, "Your character is no longer in the arena");
+        }
+        String message = console.expression().evaluate(session, console.playerId());
+        return new TrainingConsoleCommand.Result(true, message);
     }
 
     public void advance(double seconds) {

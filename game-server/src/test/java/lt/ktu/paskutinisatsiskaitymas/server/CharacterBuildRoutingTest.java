@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CharacterBuildRoutingTest {
     @Test
     void admissionReservesSlotBeforeBuildAndConfirmationCanBeRetriedButNotReplaced() {
-        try (var mediator = new ServerLobbyMediator(ArenaSelection.create("combat", null))) {
+        try (var mediator = new ServerLobbyMediator()) {
             var router = new MessageRouter(mediator);
             List<Message> hostMessages = new ArrayList<>();
             List<Message> guestMessages = new ArrayList<>();

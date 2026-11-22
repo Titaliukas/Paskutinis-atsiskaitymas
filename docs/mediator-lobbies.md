@@ -1,7 +1,8 @@
 # Mediator and multiplayer lobbies
 
 Players connect to browse waiting rooms with space, create a room, or join by code. Each room holds one host
-and up to three guests. Players choose their builds after admission. The host can copy the room code during
+and up to three guests. The host chooses Combat or Training at creation. The browser and room header show the
+arena. Players choose their builds after admission. The host can copy the room code during
 selection or while waiting, and can start once every member has confirmed. The waiting room shows portraits,
 nicknames, Host/You indicators, and which members are still choosing.
 
@@ -58,16 +59,17 @@ coordination point. This server mediator complements the existing client Facade 
 
 ## Lifecycle and wire flow
 
-1. `LIST_LOBBIES {afterCode}` returns a bounded page of waiting rooms with space. A null cursor starts at
-   the first page. The last code on a page is the exclusive cursor for the next page.
-2. `CREATE_LOBBY {nickname}` and `JOIN_LOBBY {code, nickname}` reserve a slot. The server sends `WELCOME`
-   followed by `LOBBY_STATE`. The member's character is null until confirmed.
+1. `LIST_LOBBIES {afterCode}` returns a bounded page of waiting rooms with space, including each room's arena.
+   A null cursor starts at the first page. The last code on a page is the exclusive cursor for the next page.
+2. `CREATE_LOBBY {nickname, arenaType}` selects the room's arena and reserves the host slot.
+   `JOIN_LOBBY {code, nickname}` reserves a guest slot in that room. The server sends `WELCOME` followed by
+   `LOBBY_STATE`, including the arena. The member's character is null until confirmed.
 3. `SELECT_CHARACTER {character, stats}` validates and records the build. The next `LOBBY_STATE` with the
    member's character acknowledges confirmation and clears the client's undo history.
 4. `START_GAME` checks host identity and confirmation for every current member. The mediator locks admission,
    queues the joins, publishes `RUNNING`, and starts the room's game loop.
 5. Gameplay commands, snapshots, and events stay within the room's runtime. Each runtime uses its own world,
-   built from the arena selected when the server started.
+   built from the arena selected when the room was created.
 6. `LEAVE_LOBBY` frees a guest slot and acknowledges departure with `LOBBY_CLOSED`. The host leaving
    or disconnecting closes the room for all. Connected clients return to the browser on the same socket.
 

@@ -1,5 +1,6 @@
 package lt.ktu.paskutinisatsiskaitymas.client;
 
+import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleResult;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ErrorMessage;
 import lt.ktu.paskutinisatsiskaitymas.protocol.GameEventMessage;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Message;
@@ -17,6 +18,7 @@ final class ClientMessageRouter {
         switch (message) {
             case Welcome value -> listener.onJoined(value);
             case WorldSnapshot value -> listener.onSnapshot(value);
+            case ConsoleResult value -> listener.onConsoleResult(value);
             case GameEventMessage value -> listener.onGameEvent(value);
             case LobbyState value -> listener.onLobbyState(value);
             case LobbyClosed value -> listener.onLobbyClosed(value);

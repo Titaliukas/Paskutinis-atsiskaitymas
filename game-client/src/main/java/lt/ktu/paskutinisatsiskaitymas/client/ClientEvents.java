@@ -1,5 +1,6 @@
 package lt.ktu.paskutinisatsiskaitymas.client;
 
+import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleResult;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Welcome;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyState;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyList;
@@ -17,5 +18,6 @@ public interface ClientEvents {
     default void onConnectionStatus(ConnectionStatus status) { }
     default void onJoined(Welcome welcome) { }
     default void onSnapshot(WorldSnapshot snapshot) { }
+    default void onConsoleResult(ConsoleResult result) { }
     default void onGameEvent(GameEventMessage event) { }
 }

@@ -98,6 +98,26 @@ public final class GameSession {
             publish(new PlayerLeftEvent(playerId, removed.state().nickname()));
         }
     }
+
+    public void resetTrainingPlayer(UUID playerId) {
+        trainingCharacter(playerId).resetTraining();
+    }
+
+    public void setTrainingStat(UUID playerId, TrainingStat stat, int percent) {
+        trainingCharacter(playerId).setTrainingStat(stat, TrainingStat.requirePercent(percent));
+    }
+
+    private GameCharacter trainingCharacter(UUID playerId) {
+        if (arena.type() != ArenaType.TRAINING) {
+            throw new IllegalArgumentException("The console is available only in Training");
+        }
+        GameCharacter character = characters.get(playerId);
+        if (character == null) {
+            throw new IllegalArgumentException("Your character is no longer in the arena");
+        }
+        return character;
+    }
+
     public void subscribe(GameEventListener listener) {
         listeners.add(Objects.requireNonNull(listener, "listener"));
     }
