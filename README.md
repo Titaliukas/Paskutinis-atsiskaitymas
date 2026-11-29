@@ -351,6 +351,19 @@ Automated offscreen GamePanel previews from actual server snapshots can be repro
 `game-client/target/arena-previews/`, at 960×540, 640×360 and letterboxed
 640×400, with normal and debug variants. This verifies rendering without opening a desktop game window.
 
+## Room browser Iterator demonstration
+
+1. Start the server and four clients on the same address. Have Alice create a **Combat** room and Bob
+   create a **Training** room. Have Carol join Bob by code. Keep both rooms waiting.
+2. On Dana’s client, choose **Any arena** and **Any**, then click **Refresh**. Check that Combat shows
+   **1/4** and Training shows **2/4**. The first room appears immediately, and the second follows.
+   To make the stagger easier to see, create a few more waiting rooms with additional clients and refresh again.
+3. Choose **Training** in the arena filter, then **2 free slots**. Bob’s room matches both. Switch
+   to **Any arena** to check the slot filter on its own. Choose **Combat** while keeping **2 free slots**
+   to see the empty result if the only Combat room is Alice’s.
+4. Join Bob’s room with one more client and refresh Dana’s search for **Training** and **2 free slots**.
+   Bob’s room now has one free slot and is omitted. Selecting **1 free slot** shows it again.
+
 ## Play over a LAN
 
 The server binds to `0.0.0.0`. Local clients use `ws://localhost:8080/game`; a different computer must use:
@@ -407,7 +420,8 @@ Alternatively use `java -Dgame.server.port=9090 -jar game-server/target/game-ser
 
 The `/game` endpoint accepts JSON text messages with explicit stable types:
 
-- `LIST_LOBBIES` / `LOBBY_LIST`: request and return a page of open rooms with host nicknames, arenas and player counts.
+- `LIST_LOBBIES` / `LOBBY_LIST` exchange a page of joinable rooms with host nicknames, arenas and player counts.
+  The request accepts optional `arenaType` and exact `freeSlots` (1–3) filters. A null `afterCode` requests the first page.
 - `CREATE_LOBBY`: reserve the host slot with a nickname and an optional `arenaType` (`combat` or `training`). An omitted or null arena selects Combat.
 - `JOIN_LOBBY`: reserve a guest slot with a nickname and a six-character code.
 - `WELCOME`: returns connection UUID, assigned player UUID, slot, and nickname.

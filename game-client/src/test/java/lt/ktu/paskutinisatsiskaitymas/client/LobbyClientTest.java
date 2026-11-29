@@ -23,6 +23,9 @@ class LobbyClientTest {
         BlockingQueue<LobbyClosed> closures = new LinkedBlockingQueue<>();
         BlockingQueue<ConsoleResult> consoleResults = new LinkedBlockingQueue<>();
         CompletableFuture<ConnectionStatus> returnedToBrowser = new CompletableFuture<>();
+        var initialSearch = new ListLobbies(null, ArenaId.COMBAT, 3);
+        var trainingPage = new ListLobbies("000000", ArenaId.TRAINING, 2);
+        var trainingFirstPage = new ListLobbies(null, ArenaId.TRAINING, 2);
         try (FacadeWebSocketPeer peer = new FacadeWebSocketPeer()) {
             SwingUtilities.invokeAndWait(() -> {
                 facade.selectCharacter("GOGIS");
@@ -53,17 +56,25 @@ class LobbyClientTest {
                         }
                     }
                 });
-                facade.connect(peer.address());
+                facade.connect(peer.address(), initialSearch);
             });
-            assertEquals(new ListLobbies(null), peer.received.poll(5, TimeUnit.SECONDS));
-            LobbyList page = new LobbyList(List.of(new LobbySummary("ABC123", "Host", 1)), false);
+            assertEquals(initialSearch, peer.received.poll(5, TimeUnit.SECONDS));
+            LobbyList combat = new LobbyList(List.of(new LobbySummary("ZZZ123", "Combat host", 1)), false);
+            peer.send(combat);
+            assertEquals(combat, pages.poll(5, TimeUnit.SECONDS));
+            SwingUtilities.invokeAndWait(() -> {
+                facade.requestLobbyPage(trainingPage);
+                facade.requestLobbyPage(initialSearch);
+            });
+            assertEquals(trainingPage, peer.received.poll(5, TimeUnit.SECONDS));
+            LobbyList page = new LobbyList(List.of(new LobbySummary("ABC123", "Host", 2, ArenaId.TRAINING)), false);
             peer.send(page);
             assertEquals(page, pages.poll(5, TimeUnit.SECONDS));
             SwingUtilities.invokeAndWait(() -> facade.joinLobby("Guest", " abc123 "));
             assertEquals(new JoinLobby("ABC123", "Guest"), peer.received.poll(5, TimeUnit.SECONDS));
             peer.send(new ErrorMessage("LOBBY_FULL", "Room filled"));
             assertEquals("LOBBY_FULL", errors.poll(5, TimeUnit.SECONDS).code());
-            assertEquals(new ListLobbies(null), peer.received.poll(5, TimeUnit.SECONDS));
+            assertEquals(trainingFirstPage, peer.received.poll(5, TimeUnit.SECONDS));
             peer.send(page);
             assertEquals(page, pages.poll(5, TimeUnit.SECONDS));
             SwingUtilities.invokeAndWait(() -> facade.joinLobby("Guest", "ABC123"));
@@ -110,7 +121,7 @@ class LobbyClientTest {
             assertEquals(result, consoleResults.poll(5, TimeUnit.SECONDS));
             peer.send(new LobbyClosed("The host left. The lobby has closed."));
             assertNotNull(closures.poll(5, TimeUnit.SECONDS));
-            assertEquals(new ListLobbies(null), peer.received.poll(5, TimeUnit.SECONDS));
+            assertEquals(trainingFirstPage, peer.received.poll(5, TimeUnit.SECONDS));
             peer.send(new LobbyList(List.of(), false));
             assertNotNull(pages.poll(5, TimeUnit.SECONDS));
             assertFalse(peer.clientClosed.isDone());

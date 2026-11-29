@@ -59,8 +59,9 @@ coordination point. This server mediator complements the existing client Facade 
 
 ## Lifecycle and wire flow
 
-1. `LIST_LOBBIES {afterCode}` returns a bounded page of waiting rooms with space, including each room's arena.
-   A null cursor starts at the first page. The last code on a page is the exclusive cursor for the next page.
+1. `LIST_LOBBIES {afterCode, arenaType, freeSlots}` returns up to 24 waiting rooms with space.
+   `arenaType` and `freeSlots` are optional, and `freeSlots` matches an exact count from 1 to 3.
+   A null cursor starts at the first page. The last returned room code is the exclusive cursor for the next page.
 2. `CREATE_LOBBY {nickname, arenaType}` selects the room's arena and reserves the host slot.
    `JOIN_LOBBY {code, nickname}` reserves a guest slot in that room. The server sends `WELCOME` followed by
    `LOBBY_STATE`, including the arena. The member's character is null until confirmed.
@@ -72,6 +73,10 @@ coordination point. This server mediator complements the existing client Facade 
    built from the arena selected when the room was created.
 6. `LEAVE_LOBBY` frees a guest slot and acknowledges departure with `LOBBY_CLOSED`. The host leaving
    or disconnecting closes the room for all. Connected clients return to the browser on the same socket.
+
+`JoinableLobbyIterator` walks the mediator's code-ordered rooms while the list request holds the monitor.
+It caches the next matching room and looks ahead after a full page to set `hasMore`. The server sends the
+complete page in one response. The Swing browser reveals its rows on the EDT and uses the full page for navigation.
 
 A shared mediator monitor orders admission, start, departure, and broadcast decisions. No world entity is mutated
 in WebSocket callbacks. Game initialization also occurs on the runtime's owner thread. Cleanup runs on a separate

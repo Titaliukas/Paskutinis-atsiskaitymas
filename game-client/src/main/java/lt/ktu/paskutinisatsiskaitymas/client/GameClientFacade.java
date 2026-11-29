@@ -6,6 +6,7 @@ import javax.swing.SwingUtilities;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleResult;
 import lt.ktu.paskutinisatsiskaitymas.protocol.GameEventMessage;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ListLobbies;
 import lt.ktu.paskutinisatsiskaitymas.protocol.StatAllocation;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Welcome;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyState;
@@ -68,16 +69,25 @@ public final class GameClientFacade implements AutoCloseable {
     }
 
     public void connect(URI address) {
+        connect(address, new ListLobbies(null));
+    }
+
+    public void connect(URI address, ListLobbies filters) {
         requireEdt();
         synchronized (connection) {
             generation++;
-            connection.connect(address);
+            connection.connect(address, filters);
         }
     }
 
     public void listLobbies(String afterCode) {
         requireEdt();
         connection.listLobbies(afterCode);
+    }
+
+    public void requestLobbyPage(ListLobbies page) {
+        requireEdt();
+        connection.requestLobbyPage(page);
     }
 
     public void createLobby(String nickname) {

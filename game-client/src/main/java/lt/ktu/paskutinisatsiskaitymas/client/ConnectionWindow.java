@@ -129,7 +129,7 @@ final class ConnectionWindow extends JFrame {
         nickname = new JTextField(initialNickname, 28);
         rooms = new RoomBrowserPanel(
                 arena -> roomAction(() -> facade.createLobby(nickname.getText(), arena)),
-                code -> roomAction(() -> facade.joinLobby(nickname.getText(), code)), facade::listLobbies);
+                code -> roomAction(() -> facade.joinLobby(nickname.getText(), code)), facade::requestLobbyPage);
         JPanel fields = new JPanel(new GridLayout(3, 2, 8, 6));
         fields.add(new JLabel("Server address"));
         fields.add(address);
@@ -202,7 +202,7 @@ final class ConnectionWindow extends JFrame {
             updateUndoSelection();
         });
         connect.addActionListener(event ->
-                roomAction(() -> facade.connect(URI.create(address.getText().trim()))));
+                roomAction(() -> facade.connect(URI.create(address.getText().trim()), rooms.pageRequest(null))));
         confirm.addActionListener(event -> roomAction(facade::confirmCharacter));
         disconnect.addActionListener(event -> facade.disconnect());
         leave.addActionListener(event -> facade.leaveLobby());
@@ -233,6 +233,9 @@ final class ConnectionWindow extends JFrame {
 
     private void showStatus(ConnectionStatus update) {
         phase = update.state();
+        if (phase != ConnectionStatus.State.BROWSING) {
+            rooms.stopReveal();
+        }
         switch (phase) {
             case BROWSING -> {
                 localPlayerId = null;
