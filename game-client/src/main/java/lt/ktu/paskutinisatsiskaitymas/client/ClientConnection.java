@@ -44,6 +44,7 @@ public final class ClientConnection implements AutoCloseable {
     private CompletableFuture<WebSocket> lastSend;
     private CompletableFuture<Void> requestDeadline;
     private Message pendingRequest;
+    private ListLobbies firstPage = new ListLobbies(null);
     private WebSocket socket;
     private Welcome admission;
     private ConnectionStatus.State phase = ConnectionStatus.State.DISCONNECTED;
@@ -63,7 +64,11 @@ public final class ClientConnection implements AutoCloseable {
         observers.remove(observer);
     }
 
-    public synchronized void connect(URI address) {
+    public void connect(URI address) {
+        connect(address, new ListLobbies(null));
+    }
+
+    public synchronized void connect(URI address, ListLobbies filters) {
         if (closed) {
             throw new IllegalStateException("Client has closed");
         }
@@ -74,6 +79,7 @@ public final class ClientConnection implements AutoCloseable {
         if (pendingConnection != null || socket != null) {
             disconnect();
         }
+        firstPage = new ListLobbies(null, filters.arenaType(), filters.freeSlots());
         long attempt = generation;
         emit(ConnectionStatus.State.CONNECTING, "Connecting to " + address);
         pendingConnection = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5))
@@ -87,7 +93,14 @@ public final class ClientConnection implements AutoCloseable {
 
     public synchronized void listLobbies(String afterCode) {
         if (phase == ConnectionStatus.State.BROWSING) {
-            request(new ListLobbies(afterCode));
+            requestLobbyPage(new ListLobbies(afterCode));
+        }
+    }
+
+    public synchronized void requestLobbyPage(ListLobbies page) {
+        if (phase == ConnectionStatus.State.BROWSING && pendingRequest == null && socket != null) {
+            firstPage = new ListLobbies(null, page.arenaType(), page.freeSlots());
+            request(page);
         }
     }
 
@@ -145,12 +158,19 @@ public final class ClientConnection implements AutoCloseable {
     }
 
     private void finishRequest() {
-        if (pendingRequest != null) {
-            pendingRequest = null;
-            requestDeadline.complete(null);
-            requestDeadline = null;
+        if (clearRequest()) {
             observers.forEach(o -> o.onRequestPending(false));
         }
+    }
+
+    private boolean clearRequest() {
+        if (pendingRequest == null) {
+            return false;
+        }
+        pendingRequest = null;
+        requestDeadline.complete(null);
+        requestDeadline = null;
+        return true;
     }
 
     private void send(Message message) {
@@ -254,8 +274,11 @@ public final class ClientConnection implements AutoCloseable {
             if (phase == ConnectionStatus.State.CONNECTING) {
                 emit(ConnectionStatus.State.BROWSING, "Connected to server");
             }
-            finishRequest();
+            clearRequest();
             observers.forEach(o -> o.onLobbyList(page));
+            if (pendingRequest == null) {
+                observers.forEach(o -> o.onRequestPending(false));
+            }
         }
 
         @Override
@@ -302,10 +325,13 @@ public final class ClientConnection implements AutoCloseable {
         @Override
         public void onLobbyClosed(LobbyClosed closure) {
             admission = null;
-            finishRequest();
+            clearRequest();
             observers.forEach(o -> o.onLobbyClosed(closure));
+            request(firstPage);
+            if (socket == null) {
+                return;
+            }
             emit(ConnectionStatus.State.BROWSING, closure.reason());
-            request(new ListLobbies(null));
         }
 
         @Override
@@ -323,10 +349,14 @@ public final class ClientConnection implements AutoCloseable {
                 observers.forEach(o -> o.onRequestError(error));
                 return;
             }
-            finishRequest();
+            if (refresh) {
+                clearRequest();
+            } else {
+                finishRequest();
+            }
             observers.forEach(o -> o.onRequestError(error));
             if (refresh) {
-                request(new ListLobbies(null));
+                request(firstPage);
             }
         }
 
@@ -362,7 +392,7 @@ public final class ClientConnection implements AutoCloseable {
                 }
                 socket = webSocket;
                 lastSend = CompletableFuture.completedFuture(webSocket);
-                request(new ListLobbies(null));
+                request(firstPage);
                 webSocket.request(1);
             }
         }

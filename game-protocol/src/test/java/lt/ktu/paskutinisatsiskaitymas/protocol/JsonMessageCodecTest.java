@@ -55,6 +55,53 @@ class JsonMessageCodecTest {
         assertEquals(outOfBudget, codec.decode(codec.encode(outOfBudget)));
     }
 
+    @Test
+    void roundTripsMatchPhaseSpawnsSimultaneousEliminationsAndBothKindsOfResult() throws Exception {
+        var first = new MatchSnapshot.Participant(PLAYER_ID, "Žaidėjas ąčęė");
+        var second = new MatchSnapshot.Participant(CONNECTION_ID, "Ūla");
+        var winner = new MatchSnapshot.Participant(UUID.randomUUID(), "Viltė");
+        var eliminated = List.of(first, second);
+        var warning = new MatchSnapshot(MatchSnapshot.Phase.WAVE_WARNING, 1.75, 2,
+                List.of(new MatchSnapshot.SpawnPoint(360, 151), new MatchSnapshot.SpawnPoint(580, 357)),
+                eliminated, null);
+        var draw = new MatchSnapshot(MatchSnapshot.Phase.FINISHED, 0, 2, List.of(), eliminated,
+                new MatchSnapshot.Outcome(null));
+        var victory = new MatchSnapshot(MatchSnapshot.Phase.FINISHED, 0, 2, List.of(), eliminated,
+                new MatchSnapshot.Outcome(winner));
+        for (var match : List.of(warning, draw, victory)) {
+            var snapshot = combatSnapshot(match);
+            assertEquals(snapshot, codec.decode(codec.encode(snapshot)));
+        }
+        assertTrue(codec.encode(combatSnapshot(warning)).contains("\"outcome\":null"));
+        assertTrue(codec.encode(combatSnapshot(draw)).contains("\"outcome\":{\"winner\":null}"));
+    }
+
+    @Test
+    void strictMatchSnapshotFieldsRejectMissingOrInconsistentPresentation() throws Exception {
+        var eliminated = new MatchSnapshot.Participant(PLAYER_ID, "Žaidėjas");
+        var match = new MatchSnapshot(MatchSnapshot.Phase.WAVE_WARNING, 1.75, 2,
+                List.of(new MatchSnapshot.SpawnPoint(360, 151)), List.of(eliminated), null);
+        String json = codec.encode(combatSnapshot(match));
+        for (String invalid : List.of(json.replace("\"outcome\":null", "\"unknown\":null"),
+                json.replace(",\"outcome\":null", ""),
+                json.replace("\"WAVE_WARNING\"", "\"COOLING\""),
+                json.replace("\"WAVE_WARNING\"", "4"),
+                json.replace("\"WAVE_WARNING\"", "\"FINISHED\""),
+                json.replace("\"remainingSeconds\":1.75", "\"remainingSeconds\":-1"),
+                json.replace("\"waveNumber\":2", "\"waveNumber\":2.5"),
+                json.replace("\"x\":360.0", "\"x\":960.0"),
+                json.replace("\"eliminations\":[", "\"eliminations\":null,\"eliminations\":["))) {
+            assertThrows(ProtocolException.class, () -> codec.decode(invalid), invalid);
+        }
+        assertThrows(IllegalArgumentException.class, () -> new MatchSnapshot(MatchSnapshot.Phase.COOLDOWN,
+                1, 2, List.of(), List.of(eliminated, eliminated), null));
+    }
+
+    private static WorldSnapshot combatSnapshot(MatchSnapshot match) {
+        return new WorldSnapshot(601, new ArenaSnapshot("combat", 960, 540, List.of()),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), match);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"null", "[]", "{}", "{\"healthPercent\":100,\"speedPercent\":100}",
         "{\"healthPercent\":100.5,\"speedPercent\":100,\"jumpHeightPercent\":100}",

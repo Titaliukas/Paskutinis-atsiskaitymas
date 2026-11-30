@@ -65,7 +65,8 @@ Each lobby reserves at most four slots. `LIST_LOBBIES` exposes waiting rooms and
 binds the arena to the lobby at creation. `CREATE_LOBBY` and `JOIN_LOBBY` reserve membership and return
 `WELCOME` followed by `LOBBY_STATE`, which includes the lobby's arena. Once admitted, a
 client sends `SELECT_CHARACTER` to confirm its build. The mediator retains each validated `JoinPlayerCommand`
-until the host sends `START_GAME` and every member has confirmed. It queues the joins, publishes `RUNNING`,
+until the host sends `START_GAME` and every member has confirmed. Combat requires at least two confirmed players.
+Training can start solo. The mediator queues the joins, publishes `RUNNING`,
 and starts the runtime. World initialization, joins, inputs, and removals execute on that runtime's owner thread.
 
 In Training, `CONSOLE_REQUEST` carries one line of text. The mediator checks that the sender belongs to a running
@@ -88,6 +89,39 @@ authoritative facing and a monotonic attack-attempt sequence. The client holds o
 the latest snapshot and renders it directly. Networking remains asynchronous, and all Swing changes occur on the
 event dispatch thread.
 
+## Match State pattern
+
+`MatchController.advance` delegates each authoritative tick to `currentState.advance(this, seconds)`.
+`MatchController.changeState` calls `exit`, assigns the next state, and calls `enter`. For example,
+`NpcWaveState.advance` requests `CooldownState` once the session has no living NPCs. `CooldownState.enter`
+clears attacks and projectiles, stops Examinators, and starts its five-second simulation timer.
+
+```mermaid
+stateDiagram-v2
+    [*] --> STARTING
+    STARTING --> COUNTDOWN : 2 seconds
+    COUNTDOWN --> NPC_WAVE : 3 seconds / spawn wave 1
+    NPC_WAVE --> COOLDOWN : no living NPCs and at least 2 active players
+    COOLDOWN --> WAVE_WARNING : 5 seconds
+    WAVE_WARNING --> NPC_WAVE : 2 seconds / spawn next wave
+    STARTING --> FINISHED : at most 1 active player
+    COUNTDOWN --> FINISHED : at most 1 active player
+    NPC_WAVE --> FINISHED : at most 1 active player
+    COOLDOWN --> FINISHED : at most 1 active player
+    WAVE_WARNING --> FINISHED : at most 1 active player
+    FINISHED --> [*] : lobby closes
+```
+
+Phase durations use the 60 Hz simulation clock. At the end of each Combat tick, the controller eliminates all
+players at 100% stress or above, then counts active participants after eliminations and departures. One survivor
+wins and zero yields no winner. This result takes precedence over a pending timed or wave transition. Eliminated
+players stay in the lobby as spectators and their characters, targets, and inputs are removed from the world.
+Training enters `TrainingState` directly and uses the shared simulation with respawn and the Training console.
+
+`SnapshotMapper` publishes the phase, timer, wave number, warning spawn points, bounded elimination history,
+and outcome in `WORLD_SNAPSHOT.match`. The client uses wave numbers and player UUIDs to play each timed banner
+once. The `MatchOverlayElement` uses the cached PNG art on the EDT and the spawn markers follow the arena transform.
+
 ## Corner portrait/stress HUD
 
 `GameConstants.MAX_PLAYERS` is 4. `PlayerSlots` reserves slots 0–3, and `GameSession` enforces the same
@@ -99,8 +133,8 @@ stable slot corners: 0 top left, 1 top right, 2 bottom left, 3 bottom right. Car
 aspect-preserving portrait, ellipsized nickname, current numeric stress, and a local white border/`(you)`. Width is
 capped at 248 pixels and constrained by panel width; resize recomputes placement. Notifications are centered at arena point `(480,480)`,
 using the world scale and offsets. Training adds a separate console overlay that takes focus while open. Departures clear their corner on the next
-snapshot; `clearGame` clears snapshot/local state and timers. Stress is absent from world labels and is not clamped
-or treated as a percentage/health. Existing damage/shield/NPC behavior remains unchanged.
+snapshot. `clearGame` clears snapshot state and timers. Stress is shown in percentage points on the HUD and is
+tracked separately from health.
 
 `AssetManager` caches a separate square `<CHARACTER>_PORTRAIT` crop for each of PATASIJUS, VACIJUS,
 JURGELINIS and GOGIS. Crop coordinates are configured per source sprite and computed once during cache
@@ -169,7 +203,8 @@ still use panel coordinates and render after the world.
 ## NPC ownership and Strategy
 
 `GameSession` privately owns `NPCs: Map<Integer, NPC>` and `NPCControllers: Map<Integer, NPCBehaviorController>`.
-Spawn/removal maintains a matched pair per ID, and outward views are detached immutable records/lists. Combat spawns one student on its roof and one on ground; Training has no NPCs.
+Spawn/removal maintains a matched pair per ID, and outward views are detached immutable records/lists. Each Combat
+wave spawns one student on the roof and one on the ground. Training has no NPCs.
 `GameSession` consumes immutable `NPCSpawn` recipes through its existing `spawnNPC`/Strategy construction. Numeric NPC IDs and numeric targets are distinct namespaces. A session-owned map
 connects monotonic target IDs to existing character UUIDs; disconnect clears the map entry and stale controller
 references. Player/network UUIDs remain unchanged.
@@ -311,4 +346,4 @@ to `GameRuntime`, which creates the `GameSession` on the owner thread.
 Future slices can add more platform geometry to `Arena`, new application commands, versioned snapshot fields,
 and client interpolation without changing transport ownership. Existing Singleton, ItemFactory, Observer, platform Prototype and Template Method, Strategy, Adapter, Abstract Factory, Decorator and
 Command and Facade behavior remain intact. Player combat, projectiles and respawn are already implemented. Scoring,
-persistence, authentication, match results and runtime arena switching remain future work.
+persistence, authentication and runtime arena switching remain future work.

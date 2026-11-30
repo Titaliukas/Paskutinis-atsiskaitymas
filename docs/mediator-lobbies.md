@@ -59,19 +59,25 @@ coordination point. This server mediator complements the existing client Facade 
 
 ## Lifecycle and wire flow
 
-1. `LIST_LOBBIES {afterCode}` returns a bounded page of waiting rooms with space, including each room's arena.
-   A null cursor starts at the first page. The last code on a page is the exclusive cursor for the next page.
+1. `LIST_LOBBIES {afterCode, arenaType, freeSlots}` returns up to 24 waiting rooms with space.
+   `arenaType` and `freeSlots` are optional, and `freeSlots` matches an exact count from 1 to 3.
+   A null cursor starts at the first page. The last returned room code is the exclusive cursor for the next page.
 2. `CREATE_LOBBY {nickname, arenaType}` selects the room's arena and reserves the host slot.
    `JOIN_LOBBY {code, nickname}` reserves a guest slot in that room. The server sends `WELCOME` followed by
    `LOBBY_STATE`, including the arena. The member's character is null until confirmed.
 3. `SELECT_CHARACTER {character, stats}` validates and records the build. The next `LOBBY_STATE` with the
    member's character acknowledges confirmation and clears the client's undo history.
-4. `START_GAME` checks host identity and confirmation for every current member. The mediator locks admission,
+4. `START_GAME` checks host identity and confirmation for every current member. Combat requires at least two
+   confirmed players. Training can start with one. The mediator locks admission,
    queues the joins, publishes `RUNNING`, and starts the room's game loop.
 5. Gameplay commands, snapshots, and events stay within the room's runtime. Each runtime uses its own world,
    built from the arena selected when the room was created.
 6. `LEAVE_LOBBY` frees a guest slot and acknowledges departure with `LOBBY_CLOSED`. The host leaving
    or disconnecting closes the room for all. Connected clients return to the browser on the same socket.
+
+`JoinableLobbyIterator` walks the mediator's code-ordered rooms while the list request holds the monitor.
+It caches the next matching room and looks ahead after a full page to set `hasMore`. The server sends the
+complete page in one response. The Swing browser reveals its rows on the EDT and uses the full page for navigation.
 
 A shared mediator monitor orders admission, start, departure, and broadcast decisions. No world entity is mutated
 in WebSocket callbacks. Game initialization also occurs on the runtime's owner thread. Cleanup runs on a separate
@@ -81,6 +87,7 @@ all lobbies and waits for cleanup completion. Each runtime retains the existing 
 
 Admission errors include `LOBBY_NOT_FOUND`, `LOBBY_FULL`, `LOBBY_STARTED`, and `ALREADY_CONNECTED`.
 Unauthorized start returns `HOST_REQUIRED`, and an unfinished roster returns `CHARACTERS_PENDING`.
+Starting solo Combat returns `COMBAT_REQUIRES_TWO_PLAYERS`.
 Invalid builds return `INVALID_STATS`. Early input returns `GAME_NOT_STARTED`. Players stay connected
 when the server rejects a room request. Deploy the updated client and server together because the room
 protocol changed. Nicknames and lobby codes are display and routing identifiers.

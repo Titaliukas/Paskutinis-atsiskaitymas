@@ -30,6 +30,11 @@ public final class Projectiles implements Iterable<Projectile> {
 
     void removeTarget(int targetId) { removeMatching(value -> value.state().targetId() == targetId); }
 
+    void clear() {
+        active.forEach(Projectile::neutralize);
+        active.clear();
+    }
+
     private void removeMatching(Predicate<Projectile> predicate) {
         active.removeIf(projectile -> {
             if (!predicate.test(projectile)) {

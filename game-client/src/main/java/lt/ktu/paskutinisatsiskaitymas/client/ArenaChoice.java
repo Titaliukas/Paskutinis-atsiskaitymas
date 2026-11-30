@@ -13,6 +13,6 @@ record ArenaChoice(ArenaId id) {
 
     @Override
     public String toString() {
-        return label(id);
+        return id == null ? "Any arena" : label(id);
     }
 }

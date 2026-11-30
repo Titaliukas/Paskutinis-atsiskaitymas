@@ -31,6 +31,10 @@ public final class AssetManager {
         return mode;
     }
 
+    Image stateImage(StateArt art) {
+        return getImage(ClasspathImageAssets.stateKey(art));
+    }
+
     /** Selects by the validated transport identity; never by a display name or domain type. */
     public Image arenaBackground(String arenaType) {
         return switch (arenaType) {

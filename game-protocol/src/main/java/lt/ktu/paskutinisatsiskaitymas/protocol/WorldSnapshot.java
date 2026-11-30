@@ -6,10 +6,19 @@ import java.util.Objects;
 /** Authoritative state broadcast. It contains transport DTOs rather than domain entities. */
 public record WorldSnapshot(long tick, ArenaSnapshot arena, List<PlayerSnapshot> players, List<ItemSnapshot> items,
         List<NPCSnapshot> npcs, List<AttackSnapshot> attacks,
-        List<ProjectileSnapshot> projectiles, List<ExaminatorSnapshot> examinators) implements Message {
+        List<ProjectileSnapshot> projectiles, List<ExaminatorSnapshot> examinators, MatchSnapshot match) implements Message {
     public WorldSnapshot(long tick, ArenaSnapshot arena, List<PlayerSnapshot> players, List<ItemSnapshot> items,
             List<NPCSnapshot> npcs, List<AttackSnapshot> attacks, List<ProjectileSnapshot> projectiles) {
         this(tick, arena, players, items, npcs, attacks, projectiles, List.of());
+    }
+
+    public WorldSnapshot(long tick, ArenaSnapshot arena, List<PlayerSnapshot> players, List<ItemSnapshot> items,
+            List<NPCSnapshot> npcs, List<AttackSnapshot> attacks, List<ProjectileSnapshot> projectiles,
+            List<ExaminatorSnapshot> examinators) {
+        this(tick, arena, players, items, npcs, attacks, projectiles, examinators,
+                ArenaId.TRAINING.id().equals(arena.arenaType())
+                        ? new MatchSnapshot(MatchSnapshot.Phase.TRAINING, 0, 0, List.of(), List.of(), null)
+                        : new MatchSnapshot(MatchSnapshot.Phase.NPC_WAVE, 0, 1, List.of(), List.of(), null));
     }
 
     public WorldSnapshot {
@@ -17,6 +26,7 @@ public record WorldSnapshot(long tick, ArenaSnapshot arena, List<PlayerSnapshot>
             throw new IllegalArgumentException("Snapshot tick cannot be negative");
         }
         Objects.requireNonNull(arena, "arena");
+        Objects.requireNonNull(match, "match");
         players = List.copyOf(players);
         items = List.copyOf(items);
         npcs = List.copyOf(npcs);
@@ -37,6 +47,13 @@ public record WorldSnapshot(long tick, ArenaSnapshot arena, List<PlayerSnapshot>
         }
         if (players.size() > 4) {
             throw new IllegalArgumentException("A snapshot can contain at most four players");
+        }
+        if (ArenaId.TRAINING.id().equals(arena.arenaType()) != (match.phase() == MatchSnapshot.Phase.TRAINING)
+                || match.eliminations().stream().anyMatch(eliminated -> roster.stream()
+                        .anyMatch(player -> player.playerId().equals(eliminated.playerId())))
+                || match.upcomingSpawns().stream().anyMatch(spawn -> spawn.x() < 0 || spawn.x() >= arena.width()
+                        || spawn.y() < 0 || spawn.y() >= arena.height())) {
+            throw new IllegalArgumentException("Match presentation does not match the world");
         }
     }
 }

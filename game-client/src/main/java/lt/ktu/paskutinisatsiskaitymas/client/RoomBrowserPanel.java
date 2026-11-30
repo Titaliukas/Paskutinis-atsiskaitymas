@@ -6,6 +6,7 @@ import java.awt.Font;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -15,36 +16,65 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.Timer;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ListLobbies;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyList;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbySummary;
 
 final class RoomBrowserPanel extends JPanel {
+    private static final int REVEAL_DELAY_MS = 80;
+    private static final int MAX_REVEAL_TICKS = 10;
     private final RoomTable model = new RoomTable();
     private final JTable table = new JTable(model);
     private final JButton joinSelected = new JButton("Join selected");
     private final JButton joinByCode = new JButton("Join by code");
     private final JButton create = new JButton("Create room");
-    private final JComboBox<ArenaChoice> arena = new JComboBox<>(new ArenaChoice[]{
+    private final JComboBox<ArenaChoice> creationArena = new JComboBox<>(new ArenaChoice[]{
             new ArenaChoice(ArenaId.COMBAT), new ArenaChoice(ArenaId.TRAINING)
     });
+    private final JComboBox<ArenaChoice> arenaFilter = new JComboBox<>(new ArenaChoice[]{
+            new ArenaChoice(null), new ArenaChoice(ArenaId.COMBAT), new ArenaChoice(ArenaId.TRAINING)
+    });
+    private final JComboBox<String> slotsFilter = new JComboBox<>(
+            new String[]{"Any", "1 free slot", "2 free slots", "3 free slots"});
     private final JButton refresh = new JButton("Refresh");
     private final JButton previous = new JButton("Previous");
     private final JButton next = new JButton("Next");
     private final JTextField code = new JTextField(8);
     private final JLabel pageInfo = new JLabel();
     private final List<String> cursors = new ArrayList<>();
+    private final IntFunction<Timer> timerFactory;
+    private Timer revealTimer;
     private boolean hasMore;
     private boolean busy;
 
-    RoomBrowserPanel(Consumer<ArenaId> createRoom, Consumer<String> joinRoom, Consumer<String> loadPage) {
+    RoomBrowserPanel(Consumer<ArenaId> createRoom, Consumer<String> joinRoom, Consumer<ListLobbies> loadPage) {
+        this(createRoom, joinRoom, loadPage, delay -> new Timer(delay, null));
+    }
+
+    RoomBrowserPanel(Consumer<ArenaId> createRoom, Consumer<String> joinRoom, Consumer<ListLobbies> loadPage,
+            IntFunction<Timer> timerFactory) {
         super(new BorderLayout(10, 12));
+        this.timerFactory = timerFactory;
         setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
+        JPanel header = new JPanel(new BorderLayout());
         JLabel title = new JLabel("Available rooms");
         title.setFont(title.getFont().deriveFont(Font.BOLD, 22f));
-        add(title, BorderLayout.NORTH);
+        header.add(title, BorderLayout.NORTH);
+        JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JLabel arenaFilterLabel = new JLabel("Arena filter");
+        arenaFilterLabel.setLabelFor(arenaFilter);
+        filters.add(arenaFilterLabel);
+        filters.add(arenaFilter);
+        JLabel slotsFilterLabel = new JLabel("Free slots");
+        slotsFilterLabel.setLabelFor(slotsFilter);
+        filters.add(slotsFilterLabel);
+        filters.add(slotsFilter);
+        header.add(filters, BorderLayout.SOUTH);
+        add(header, BorderLayout.NORTH);
 
         DefaultTableCellRenderer plainText = new DefaultTableCellRenderer();
         plainText.putClientProperty("html.disable", Boolean.TRUE);
@@ -70,9 +100,9 @@ final class RoomBrowserPanel extends JPanel {
         footer.add(actions, BorderLayout.CENTER);
         JPanel creation = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         JLabel arenaLabel = new JLabel("Arena");
-        arenaLabel.setLabelFor(arena);
+        arenaLabel.setLabelFor(creationArena);
         creation.add(arenaLabel);
-        creation.add(arena);
+        creation.add(creationArena);
         creation.add(create);
         footer.add(creation, BorderLayout.SOUTH);
         add(footer, BorderLayout.SOUTH);
@@ -81,42 +111,90 @@ final class RoomBrowserPanel extends JPanel {
         joinSelected.addActionListener(event -> joinRoom.accept(model.rooms.get(table.getSelectedRow()).code()));
         joinByCode.addActionListener(event -> joinRoom.accept(code.getText()));
         code.addActionListener(event -> joinByCode.doClick());
-        create.addActionListener(event -> createRoom.accept(arena.getItemAt(arena.getSelectedIndex()).id()));
-        refresh.addActionListener(event -> {
+        create.addActionListener(event ->
+                createRoom.accept(creationArena.getItemAt(creationArena.getSelectedIndex()).id()));
+        Runnable loadFirstPage = () -> {
             resetPages();
-            loadPage.accept(null);
-        });
+            loadPage.accept(pageRequest(null));
+        };
+        arenaFilter.addActionListener(event -> loadFirstPage.run());
+        slotsFilter.addActionListener(event -> loadFirstPage.run());
+        refresh.addActionListener(event -> loadFirstPage.run());
         previous.addActionListener(event -> {
             cursors.removeLast();
-            loadPage.accept(cursors.getLast());
+            showLoading();
+            loadPage.accept(pageRequest(cursors.getLast()));
         });
         next.addActionListener(event -> {
             String cursor = model.rooms.getLast().code();
             cursors.add(cursor);
-            loadPage.accept(cursor);
+            showLoading();
+            loadPage.accept(pageRequest(cursor));
         });
         resetPages();
+    }
+
+    ListLobbies pageRequest(String afterCode) {
+        ArenaId arena = arenaFilter.getItemAt(arenaFilter.getSelectedIndex()).id();
+        int slots = slotsFilter.getSelectedIndex();
+        return new ListLobbies(afterCode, arena, slots == 0 ? null : slots);
     }
 
     void resetPages() {
         cursors.clear();
         cursors.add(null);
+        showLoading();
+    }
+
+    private void showLoading() {
+        stopReveal();
         hasMore = false;
         model.rooms = List.of();
+        model.visibleRows = 0;
         model.fireTableDataChanged();
         pageInfo.setText("Loading rooms...");
         updateActions();
     }
 
     void showPage(LobbyList page) {
+        stopReveal();
         model.rooms = page.rooms();
+        model.visibleRows = Math.min(1, model.rooms.size());
         hasMore = page.hasMore();
         table.clearSelection();
         model.fireTableDataChanged();
         pageInfo.setText(page.rooms().isEmpty()
-                ? cursors.size() == 1 ? "No open rooms" : "No more open rooms"
+                ? cursors.size() == 1 ? "No matching rooms" : "No more matching rooms"
                 : "Page " + cursors.size());
         updateActions();
+        if (model.rooms.size() > 1) {
+            int batchSize = Math.ceilDiv(model.rooms.size() - 1, MAX_REVEAL_TICKS);
+            revealTimer = timerFactory.apply(REVEAL_DELAY_MS);
+            revealTimer.addActionListener(event -> {
+                if (event.getSource() == revealTimer) {
+                    int first = model.visibleRows;
+                    model.visibleRows = Math.min(first + batchSize, model.rooms.size());
+                    if (model.visibleRows == model.rooms.size()) {
+                        stopReveal();
+                    }
+                    model.fireTableRowsInserted(first, model.visibleRows - 1);
+                }
+            });
+            revealTimer.start();
+        }
+    }
+
+    void stopReveal() {
+        if (revealTimer != null) {
+            revealTimer.stop();
+            revealTimer = null;
+        }
+    }
+
+    @Override
+    public void removeNotify() {
+        stopReveal();
+        super.removeNotify();
     }
 
     void setBusy(boolean busy) {
@@ -129,7 +207,9 @@ final class RoomBrowserPanel extends JPanel {
         code.setEnabled(!busy);
         joinByCode.setEnabled(!busy);
         joinSelected.setEnabled(!busy && table.getSelectedRow() >= 0);
-        arena.setEnabled(!busy);
+        creationArena.setEnabled(!busy);
+        arenaFilter.setEnabled(!busy);
+        slotsFilter.setEnabled(!busy);
         create.setEnabled(!busy);
         refresh.setEnabled(!busy);
         previous.setEnabled(!busy && cursors.size() > 1);
@@ -139,8 +219,9 @@ final class RoomBrowserPanel extends JPanel {
     private static final class RoomTable extends AbstractTableModel {
         private static final String[] COLUMNS = {"Host", "Code", "Arena", "Players"};
         private List<LobbySummary> rooms = List.of();
+        private int visibleRows;
 
-        @Override public int getRowCount() { return rooms.size(); }
+        @Override public int getRowCount() { return visibleRows; }
         @Override public int getColumnCount() { return COLUMNS.length; }
         @Override public String getColumnName(int column) { return COLUMNS[column]; }
 

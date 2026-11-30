@@ -4,6 +4,7 @@ import java.util.EnumSet;
 import java.util.Map;
 import java.util.List;
 import java.util.Optional;
+import lt.ktu.paskutinisatsiskaitymas.application.MatchController;
 import lt.ktu.paskutinisatsiskaitymas.domain.Arena;
 import lt.ktu.paskutinisatsiskaitymas.domain.ArenaType;
 import lt.ktu.paskutinisatsiskaitymas.domain.NPCSpawn;
@@ -29,7 +30,8 @@ class SnapshotMapperNPCTest {
                 List.of(new NPCSpawn(1, new Position(360, 416), 300, 420)), 480, Optional.empty());
         GameSession session = new GameSession(UUID.randomUUID(), arena);
         session.addPlayer(new Player(UUID.randomUUID(), "Player"), 0, CharacterType.values()[0]);
-        var initial = SnapshotMapper.map(0, session);
+        MatchController match = new MatchController(session);
+        var initial = SnapshotMapper.map(0, match);
         EnumSet<NPCActivity> seen = EnumSet.noneOf(NPCActivity.class);
         JsonMessageCodec codec = new JsonMessageCodec();
         long observedSequence = 0;
@@ -39,7 +41,7 @@ class SnapshotMapperNPCTest {
         // before the 6-second random item spawn, which can legitimately shield a later attack.
         for (int tick = 0; tick < 5 * GameConstants.TICK_RATE; tick++) {
             if (tick % 3 == 0) {
-                var snapshot = SnapshotMapper.map(tick, session);
+                var snapshot = SnapshotMapper.map(tick, match);
                 sawProjectile |= !snapshot.projectiles().isEmpty();
                 sawSlow |= snapshot.players().getFirst().slowed();
                 assertEquals(session.projectiles().stream().map(shot -> shot.id()).toList(),

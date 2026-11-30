@@ -15,6 +15,9 @@ class LobbyProtocolTest {
                 new CreateLobby("Host", ArenaId.COMBAT), new CreateLobby("Host", ArenaId.TRAINING),
                 new SelectCharacter("GOGIS", new StatAllocation(75, 125, 100)),
                 new LeaveLobby(), new ListLobbies(null), new ListLobbies("abc123"),
+                new ListLobbies(null, ArenaId.COMBAT, null), new ListLobbies(null, null, 1),
+                new ListLobbies(" abc123 ", ArenaId.TRAINING, 2), new ListLobbies(null, null, 3),
+                new LobbyList(List.of(), false),
                 new LobbyList(List.of(new LobbySummary("ABC123", "Host", 1, ArenaId.TRAINING)), false),
                 new JoinLobby("abc123", "Guest"), new StartGame(),
                 new LobbyState("ABC123", host, LobbyState.Phase.WAITING,
@@ -30,6 +33,37 @@ class LobbyProtocolTest {
         assertEquals("ABC123", new JoinLobby("  abc123  ", "Guest").code());
         assertEquals(new JoinLobby("ABC123", "Guest"), codec.decode(
                 "{\"type\":\"JOIN_LOBBY\",\"code\":\"abc123\",\"nickname\":\"Guest\"}"));
+    }
+
+    @Test
+    void decodesOldRoomSearchesAndAllowsEachFilterToBeOmitted() throws Exception {
+        assertEquals("{\"type\":\"LIST_LOBBIES\",\"afterCode\":null}", codec.encode(new ListLobbies(null)));
+        assertEquals(new ListLobbies(null), codec.decode("{\"type\":\"LIST_LOBBIES\",\"afterCode\":null}"));
+        assertEquals(new ListLobbies("ABC123"), codec.decode("{\"type\":\"LIST_LOBBIES\",\"afterCode\":\" abc123 \"}"));
+        assertEquals(new ListLobbies(null, ArenaId.COMBAT, null), codec.decode(
+                "{\"type\":\"LIST_LOBBIES\",\"afterCode\":null,\"arenaType\":\"combat\"}"));
+        assertEquals(new ListLobbies(null, null, 3), codec.decode(
+                "{\"type\":\"LIST_LOBBIES\",\"afterCode\":null,\"freeSlots\":3}"));
+        assertEquals(new ListLobbies(null), codec.decode(
+                "{\"type\":\"LIST_LOBBIES\",\"afterCode\":null,\"arenaType\":null,\"freeSlots\":null}"));
+    }
+
+    @Test
+    void rejectsInvalidRoomSearchFiltersAndMalformedFields() {
+        String firstPage = "{\"type\":\"LIST_LOBBIES\",\"afterCode\":null,";
+        for (String value : List.of("0", "4", "-1", "2.0", "\"2\"", "true", "{}", "[]")) {
+            String json = firstPage + "\"freeSlots\":" + value + "}";
+            assertThrows(ProtocolException.class, () -> codec.decode(json), json);
+        }
+        for (String value : List.of("\"TRAINING\"", "\"unknown\"", "1", "true", "{}", "[]")) {
+            String json = firstPage + "\"arenaType\":" + value + "}";
+            assertThrows(ProtocolException.class, () -> codec.decode(json), json);
+        }
+        assertThrows(ProtocolException.class, () -> codec.decode("{\"type\":\"LIST_LOBBIES\",\"freeSlots\":1}"));
+        assertThrows(ProtocolException.class, () -> codec.decode(firstPage + "\"other\":1}"));
+        assertThrows(ProtocolException.class, () -> codec.decode(firstPage + "\"freeSlots\":1,\"freeSlots\":2}"));
+        assertThrows(ProtocolException.class, () -> codec.decode(firstPage + "\"freeSlots\":1} null"));
+        assertThrows(IllegalArgumentException.class, () -> new ListLobbies(null, null, 4));
     }
 
     @Test

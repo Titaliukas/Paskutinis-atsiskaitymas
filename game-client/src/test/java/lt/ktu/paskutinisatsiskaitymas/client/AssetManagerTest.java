@@ -51,4 +51,23 @@ class AssetManagerTest {
     void unknownAssetAllowsRenderingFallback() {
         assertNull(AssetManager.getInstance().getImage("UNKNOWN"));
     }
+
+    @Test
+    void loadsAllFourteenStatePngsAtTheirOriginalSizesWithAlpha() {
+        var assets = AssetManager.getInstance();
+        assertEquals(14, StateArt.values().length);
+        for (StateArt art : StateArt.values()) {
+            BufferedImage image = assertInstanceOf(BufferedImage.class, assets.stateImage(art), art.name());
+            int width = switch (art) {
+                case NPC_SPAWN_MARKER -> 128;
+                case SPECTATOR -> 512;
+                default -> 1600;
+            };
+            int height = width == 1600 ? 900 : 128;
+            assertEquals(width, image.getWidth(), art.name());
+            assertEquals(height, image.getHeight(), art.name());
+            assertTrue(image.getColorModel().hasAlpha(), art.name());
+            assertSame(image, assets.stateImage(art));
+        }
+    }
 }

@@ -1,5 +1,8 @@
 package lt.ktu.paskutinisatsiskaitymas.server;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -28,7 +31,7 @@ class ServerLobbyMediatorTest {
         }
 
         <T extends Message> T await(Class<T> type, Predicate<T> match) throws InterruptedException {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
             Message message;
             while ((message = inbox.poll(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) != null) {
                 if (type.isInstance(message) && match.test(type.cast(message))) {
@@ -94,6 +97,7 @@ class ServerLobbyMediatorTest {
         try (var mediator = new ServerLobbyMediator()) {
             var router = new MessageRouter(mediator);
             Participant combat = new Participant();
+            Participant combatGuest = new Participant();
             Participant training = new Participant();
             Participant guest = new Participant();
             Participant browser = new Participant();
@@ -111,7 +115,8 @@ class ServerLobbyMediatorTest {
 
             router.route(guest.session, new JoinLobby(training.session.lobbyCode, "Guest"));
             assertEquals(ArenaId.TRAINING, guest.last(LobbyState.class).arenaType());
-            for (Participant member : List.of(combat, training, guest)) {
+            router.route(combatGuest.session, new JoinLobby(combat.session.lobbyCode, "Combat guest"));
+            for (Participant member : List.of(combat, combatGuest, training, guest)) {
                 router.route(member.session, new SelectCharacter("GOGIS", StatAllocation.DEFAULT));
             }
             router.route(combat.session, new StartGame());
@@ -122,8 +127,10 @@ class ServerLobbyMediatorTest {
                     console(router, combat, "stat health 900"));
             assertTrue(console(router, guest, "stat health 237").success());
 
-            WorldSnapshot combatView = combat.await(WorldSnapshot.class, value -> value.players().size() == 1);
+            WorldSnapshot combatView = combat.await(WorldSnapshot.class,
+                    value -> value.match().phase() == MatchSnapshot.Phase.NPC_WAVE);
             assertEquals("combat", combatView.arena().arenaType());
+            assertEquals(2, combatView.players().size());
             assertEquals(2, combatView.npcs().size());
             assertEquals(100, player(combatView, combat).maxHealth());
             WorldSnapshot trainingView = training.await(WorldSnapshot.class,
@@ -186,7 +193,7 @@ class ServerLobbyMediatorTest {
     @Test
     void browserPaginatesOpenRoomsAndOmitsFullAndRunningRooms() {
         try (var mediator = new ServerLobbyMediator()) {
-            List<String> expected = new java.util.ArrayList<>();
+            List<String> expected = new ArrayList<>();
             for (int index = 0; index < LobbyList.PAGE_SIZE + 3; index++) {
                 var host = new Participant();
                 mediator.create(host.session, new CreateLobby("Open " + index));
@@ -194,7 +201,7 @@ class ServerLobbyMediatorTest {
             }
             expected.sort(String::compareTo);
             var running = new Participant();
-            mediator.create(running.session, new CreateLobby("Running host"));
+            mediator.create(running.session, new CreateLobby("Running host", ArenaId.TRAINING));
             mediator.select(running.session, new SelectCharacter("GOGIS", StatAllocation.DEFAULT));
             mediator.start(running.session);
             var full = new Participant();
@@ -219,6 +226,93 @@ class ServerLobbyMediatorTest {
             mediator.join(browser.session, new JoinLobby(running.session.lobbyCode, "Too late"));
             assertEquals("LOBBY_STARTED", browser.last(ErrorMessage.class).code());
         }
+    }
+
+    @Test
+    void browserMatchesArenaAndExactFreeSlotsSeparatelyAndTogether() {
+        try (var mediator = new ServerLobbyMediator()) {
+            var combat = createRoom(mediator, ArenaId.COMBAT, 2);
+            var training = createRoom(mediator, ArenaId.TRAINING, 2);
+            var soloTraining = createRoom(mediator, ArenaId.TRAINING, 1);
+            createRoom(mediator, ArenaId.TRAINING, 4);
+            var running = createRoom(mediator, ArenaId.TRAINING, 1);
+            var guest = new Participant();
+            // Start a room with two players so it would match both filters if still waiting.
+            mediator.join(guest.session, new JoinLobby(running.session.lobbyCode, "Guest"));
+            for (Participant member : List.of(running, guest)) {
+                mediator.select(member.session, new SelectCharacter("GOGIS", StatAllocation.DEFAULT));
+            }
+            mediator.start(running.session);
+
+            var browser = new Participant();
+            assertEquals(sortedCodes(combat, training, soloTraining),
+                    codes(list(mediator, browser, new ListLobbies(null))));
+            assertEquals(sortedCodes(training, soloTraining),
+                    codes(list(mediator, browser, new ListLobbies(null, ArenaId.TRAINING, null))));
+            assertEquals(sortedCodes(combat, training),
+                    codes(list(mediator, browser, new ListLobbies(null, null, 2))));
+            assertEquals(sortedCodes(training),
+                    codes(list(mediator, browser, new ListLobbies(null, ArenaId.TRAINING, 2))));
+            assertEquals(new LobbyList(List.of(), false),
+                    list(mediator, browser, new ListLobbies(null, ArenaId.TRAINING, 1)));
+        }
+    }
+
+    @Test
+    void filteredPagesSkipInterleavedRoomsAndLookAheadOnlyForMatches() {
+        try (var mediator = new ServerLobbyMediator()) {
+            List<Participant> sorted = new ArrayList<>();
+            for (int index = 0; index < 2 * (LobbyList.PAGE_SIZE + 1); index++) {
+                sorted.add(createRoom(mediator, ArenaId.TRAINING, 1));
+            }
+            sorted.sort(Comparator.comparing(host -> host.session.lobbyCode));
+            List<String> matching = new ArrayList<>();
+            for (int index = 0; index < sorted.size(); index += 2) {
+                String code = sorted.get(index).session.lobbyCode;
+                mediator.join(new Participant().session, new JoinLobby(code, "Guest"));
+                matching.add(code);
+            }
+            var browser = new Participant();
+            var request = new ListLobbies(null, ArenaId.TRAINING, 2);
+            LobbyList first = list(mediator, browser, request);
+            assertTrue(first.hasMore());
+            // Each iteration calls hasNext() before next(), which calls hasNext() again.
+            assertEquals(matching.subList(0, LobbyList.PAGE_SIZE), codes(first));
+
+            String cursor = first.rooms().getLast().code();
+            LobbyList second = list(mediator, browser, new ListLobbies(cursor, ArenaId.TRAINING, 2));
+            assertEquals(List.of(matching.getLast()), codes(second));
+            assertFalse(second.hasMore());
+
+            mediator.leave(sorted.get(sorted.size() - 2).session);
+            LobbyList exactPage = list(mediator, browser, request);
+            assertEquals(first.rooms(), exactPage.rooms());
+            assertFalse(exactPage.hasMore());
+        }
+    }
+
+    private static Participant createRoom(ServerLobbyMediator mediator, ArenaId arena, int players) {
+        var host = new Participant();
+        mediator.create(host.session, new CreateLobby("Host", arena));
+        for (int index = 1; index < players; index++) {
+            mediator.join(new Participant().session, new JoinLobby(host.session.lobbyCode, "Guest " + index));
+        }
+        return host;
+    }
+
+    private static LobbyList list(ServerLobbyMediator mediator, Participant browser, ListLobbies request) {
+        int before = browser.messages.size();
+        mediator.list(browser.session, request);
+        assertEquals(before + 1, browser.messages.size());
+        return assertInstanceOf(LobbyList.class, browser.messages.getLast());
+    }
+
+    private static List<String> codes(LobbyList page) {
+        return page.rooms().stream().map(LobbySummary::code).toList();
+    }
+
+    private static List<String> sortedCodes(Participant... hosts) {
+        return Arrays.stream(hosts).map(host -> host.session.lobbyCode).sorted().toList();
     }
 
     @Test
@@ -248,7 +342,7 @@ class ServerLobbyMediatorTest {
             for (int iteration = 0; iteration < 10; iteration++) {
                 Participant racingHost = new Participant();
                 Participant racingGuest = new Participant();
-                mediator.create(racingHost.session, new CreateLobby("Host"));
+                mediator.create(racingHost.session, new CreateLobby("Host", ArenaId.TRAINING));
                 mediator.select(racingHost.session, new SelectCharacter("GOGIS", StatAllocation.DEFAULT));
                 String racingCode = racingHost.session.lobbyCode;
                 CountDownLatch race = new CountDownLatch(1);

@@ -44,6 +44,7 @@ public final class BoundedCommandQueue<C> implements CommandQueue<C> {
         return Optional.ofNullable(queue.poll());
     }
 
+    @Override
     public int size() {
         return queue.size();
     }

@@ -2,11 +2,13 @@ package lt.ktu.paskutinisatsiskaitymas.server;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.NavigableMap;
-import java.util.TreeMap;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.NoSuchElementException;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -101,14 +103,14 @@ final class ServerLobbyMediator implements LobbyMediator {
             return;
         }
         var candidates = request.afterCode() == null ? lobbies : lobbies.tailMap(request.afterCode(), false);
-        List<LobbySummary> rooms = candidates.values().stream()
-                .filter(lobby -> !lobby.running && lobby.members.size() < GameConstants.MAX_PLAYERS)
-                .limit(LobbyList.PAGE_SIZE + 1L)
-                .map(lobby -> new LobbySummary(lobby.code, lobby.members.get(lobby.hostConnectionId)
-                        .participant().nickname, lobby.members.size(), lobby.arenaId()))
-                .toList();
-        boolean hasMore = rooms.size() > LobbyList.PAGE_SIZE;
-        participant.send(new LobbyList(hasMore ? rooms.subList(0, LobbyList.PAGE_SIZE) : rooms, hasMore));
+        var joinable = new JoinableLobbyIterator(candidates.values().iterator(), request);
+        List<LobbySummary> rooms = new ArrayList<>(LobbyList.PAGE_SIZE);
+        while (rooms.size() < LobbyList.PAGE_SIZE && joinable.hasNext()) {
+            Lobby lobby = joinable.next();
+            rooms.add(new LobbySummary(lobby.code, lobby.members.get(lobby.hostConnectionId)
+                    .participant().nickname, lobby.members.size(), lobby.arenaId()));
+        }
+        participant.send(new LobbyList(rooms, joinable.hasNext()));
     }
 
     private void admit(Lobby lobby, ConnectionSession participant, String nickname) {
@@ -166,6 +168,8 @@ final class ServerLobbyMediator implements LobbyMediator {
             error(participant, "LOBBY_STARTED", "The game has already started");
         } else if (lobby.members.values().stream().anyMatch(member -> member.join() == null)) {
             error(participant, "CHARACTERS_PENDING", "Everyone must confirm their character before starting");
+        } else if (lobby.arena.type() == ArenaType.COMBAT && lobby.members.size() < 2) {
+            error(participant, "COMBAT_REQUIRES_TWO_PLAYERS", "Combat needs at least two confirmed players");
         } else {
             lobby.runtime = new GameRuntime(snapshot -> publishGame(lobby, snapshot),
                     event -> publishGame(lobby, event), lobby.arena);
@@ -343,6 +347,41 @@ final class ServerLobbyMediator implements LobbyMediator {
 
     private record Member(ConnectionSession participant, JoinPlayerCommand join) { }
 
+    private static final class JoinableLobbyIterator implements Iterator<Lobby> {
+        private final Iterator<Lobby> source;
+        private final ListLobbies request;
+        private Lobby nextMatch;
+
+        private JoinableLobbyIterator(Iterator<Lobby> source, ListLobbies request) {
+            this.source = source;
+            this.request = request;
+        }
+
+        @Override
+        public boolean hasNext() {
+            while (nextMatch == null && source.hasNext()) {
+                Lobby lobby = source.next();
+                int freeSlots = lobby.freeSlots();
+                if (!lobby.running && freeSlots > 0
+                        && (request.arenaType() == null || request.arenaType() == lobby.arenaId())
+                        && (request.freeSlots() == null || request.freeSlots() == freeSlots)) {
+                    nextMatch = lobby;
+                }
+            }
+            return nextMatch != null;
+        }
+
+        @Override
+        public Lobby next() {
+            if (!hasNext()) {
+                throw new NoSuchElementException();
+            }
+            Lobby match = nextMatch;
+            nextMatch = null;
+            return match;
+        }
+    }
+
     private static final class Lobby {
         private final String code;
         private final UUID hostConnectionId;
@@ -360,6 +399,10 @@ final class ServerLobbyMediator implements LobbyMediator {
 
         private ArenaId arenaId() {
             return ArenaId.fromId(arena.type().id());
+        }
+
+        private int freeSlots() {
+            return GameConstants.MAX_PLAYERS - members.size();
         }
     }
 }

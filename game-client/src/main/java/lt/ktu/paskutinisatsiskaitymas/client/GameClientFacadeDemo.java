@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import javax.swing.SwingUtilities;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Welcome;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyState;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyList;
@@ -51,7 +52,7 @@ public final class GameClientFacadeDemo {
 
                     @Override
                     public void onLobbyList(LobbyList page) {
-                        facade.createLobby(nickname);
+                        facade.createLobby(nickname, ArenaId.TRAINING);
                     }
 
                     @Override

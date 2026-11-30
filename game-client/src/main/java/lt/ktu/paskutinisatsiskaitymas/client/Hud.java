@@ -14,6 +14,7 @@ final class Hud {
         return new HudGroup("Hud")
                 .add(top)
                 .add(bottom)
-                .add(new NotificationElement());
+                .add(new NotificationElement())
+                .add(new MatchOverlayElement());
     }
 }
