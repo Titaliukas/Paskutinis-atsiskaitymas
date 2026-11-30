@@ -408,6 +408,10 @@ the host, while Docker deployment needs Docker but no host Java installation.
 Public Internet deployment is not production-ready. TLS, authentication, restrictive firewall rules, and a
 reverse proxy are required before exposing the server outside a trusted network.
 
+For a course demo over the Internet, [Hosting the server on Azure](docs/azure-hosting.md) runs the server image on
+an Azure for Students VM. Pushing a `v*` tag runs the [Release workflow](.github/workflows/release.yaml), which
+publishes the server image to GHCR and a Windows client (`.exe` with bundled Java) to GitHub Releases.
+
 ## Configuration
 
 | Setting                            | Applies to        | Default                    | Purpose                                 |

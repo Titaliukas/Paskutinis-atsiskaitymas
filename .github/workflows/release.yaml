@@ -1,0 +1,117 @@
+name: Release
+
+# Push a tag such as v1.0.0 to publish the server image and a GitHub Release with the Windows client.
+# Run it manually from the Actions tab to build both without creating a Release.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      server_address:
+        description: 'Default client server address (empty uses the GAME_SERVER_ADDRESS repository variable)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  server-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lowercase image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-server" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=sha,prefix=sha-
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  windows-client:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      # Tests already run in the Maven verification workflow and in the server image build.
+      - name: Build client JAR
+        shell: bash
+        run: ./mvnw -B -ntp -pl game-client -am package -DskipTests
+      - name: Package Windows app image
+        shell: pwsh
+        env:
+          INPUT_ADDRESS: ${{ inputs.server_address }}
+          VAR_ADDRESS: ${{ vars.GAME_SERVER_ADDRESS }}
+        run: |
+          $address = if ($env:INPUT_ADDRESS) { $env:INPUT_ADDRESS } else { $env:VAR_ADDRESS }
+          $version = if ($env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+)$') { $Matches[1] } else { '1.0.0' }
+          New-Item -ItemType Directory -Force staging | Out-Null
+          Copy-Item game-client/target/game-client.jar staging/
+          $jpackageArgs = @(
+            '--type', 'app-image',
+            '--name', 'PaskutinisAtsiskaitymas',
+            '--app-version', $version,
+            '--input', 'staging',
+            '--main-jar', 'game-client.jar',
+            '--main-class', 'lt.ktu.paskutinisatsiskaitymas.client.GameClientMain',
+            '--dest', 'dist'
+          )
+          if ($address) {
+            Write-Host "Default server address: $address"
+            $jpackageArgs += @('--arguments', $address)
+          } else {
+            Write-Host 'No server address configured; the client defaults to ws://localhost:8080/game'
+          }
+          jpackage @jpackageArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path dist/PaskutinisAtsiskaitymas -DestinationPath PaskutinisAtsiskaitymas-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-windows
+          path: |
+            PaskutinisAtsiskaitymas-windows.zip
+            game-client/target/game-client.jar
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [server-image, windows-client]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: client-windows
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            PaskutinisAtsiskaitymas-windows.zip
+            game-client/target/game-client.jar
