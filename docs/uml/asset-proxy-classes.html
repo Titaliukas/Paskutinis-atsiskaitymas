@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image asset Proxy class diagram</title>
+<style>
+  :root { --bg: #ffffff; --text: #1f1f1f; --muted: #5f5e5a; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1e1e1c; --text: #e8e6df; --muted: #a8a69e; } }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+         font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1 { font-size: 18px; font-weight: 500; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+  #diagram { overflow-x: auto; }
+  #diagram svg { max-width: none !important; }
+</style>
+</head>
+<body>
+<h1>Proxy pattern: image assets</h1>
+<p>Subject <b>ImageAssets</b> · Real subject <b>ClasspathImageAssets</b> · Virtual proxy (delayed creation)
+<b>VirtualImageAssetsProxy</b> · Protection proxy (security) <b>ProtectionImageAssetsProxy</b> · Logging proxy
+(added functionality) <b>LoggingImageAssetsProxy</b> · Baseline <b>EagerImageAssets</b> · Chain builder
+<b>ImageAssetsFactory</b> · Client <b>AssetManager</b>. Measured by <b>AssetProxyBenchmark</b>.</p>
+<div id="diagram">Loading diagram…</div>
+<script type="module">
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', themeVariables: { fontSize: '13px' } });
+const source = `classDiagram
+  direction TB
+
+  class AssetManager {
+    <<singleton>>
+    -assets : ImageAssets
+    -mode : String
+    +getInstance()$ AssetManager
+    +getImage(key : String) Image
+    +arenaBackground(arenaType : String) Image
+    +mode() String
+  }
+  class ImageAssets {
+    <<interface>>
+    +getImage(key : String) Image
+  }
+  class ClasspathImageAssets {
+    <<RealSubject>>
+    +keys()$ Set~String~
+    +getImage(key : String) Image
+    +decodedCount() long
+    ~crop(portraitKey : String, source : Image) Image
+  }
+  class EagerImageAssets {
+    <<baseline, no proxy>>
+    -images : Map~String, Image~
+    +getImage(key : String) Image
+  }
+  class VirtualImageAssetsProxy {
+    <<Virtual proxy: delayed creation>>
+    -real : ClasspathImageAssets
+    -cache : Map~String, Image~
+    +getImage(key : String) Image
+  }
+  class ProtectionImageAssetsProxy {
+    <<Protection proxy: security>>
+    -delegate : ImageAssets
+    -allowed : Set~String~
+    -denials : LongAdder
+    +getImage(key : String) Image
+    +denials() long
+  }
+  class LoggingImageAssetsProxy {
+    <<Logging proxy: added functionality>>
+    -delegate : ImageAssets
+    -stats : Map~String, KeyStats~
+    +getImage(key : String) Image
+    +report() String
+    +totalRequests() long
+  }
+  class ImageAssetsFactory {
+    +PROPERTY : String
+    +fromSystemProperty()$ ImageAssets
+    +create(mode : String)$ ImageAssets
+    +create(mode : String, real : ClasspathImageAssets)$ ImageAssets
+  }
+  class AssetProxyBenchmark {
+    +main(args : String[])$
+  }
+
+  note for ProtectionImageAssetsProxy "Rejects keys that are not well-formed catalog keys without calling the delegate"
+  note for VirtualImageAssetsProxy "Decodes a PNG on first request, then shares the same instance"
+  note for LoggingImageAssetsProxy "Always outermost; counts and times every lookup"
+
+  AssetManager --> "1" ImageAssets : assets
+  AssetManager ..> ImageAssetsFactory : game.assets.proxy
+  ImageAssets <|.. ClasspathImageAssets
+  ImageAssets <|.. EagerImageAssets
+  ImageAssets <|.. VirtualImageAssetsProxy
+  ImageAssets <|.. ProtectionImageAssetsProxy
+  ImageAssets <|.. LoggingImageAssetsProxy
+  EagerImageAssets --> "1" ClasspathImageAssets : loads whole catalog at start
+  VirtualImageAssetsProxy --> "1" ClasspathImageAssets : loads on first use
+  ProtectionImageAssetsProxy --> "1" ImageAssets : delegate
+  LoggingImageAssetsProxy --> "1" ImageAssets : delegate
+  ImageAssetsFactory ..> ImageAssets : builds chain
+  AssetProxyBenchmark ..> ImageAssetsFactory : create(mode, real)
+  AssetProxyBenchmark ..> ClasspathImageAssets : decodedCount
+`;
+try {
+  const { svg } = await mermaid.render('asset-proxy-uml', source);
+  document.getElementById('diagram').innerHTML = svg;
+} catch (error) {
+  document.getElementById('diagram').textContent = 'Could not render the diagram: ' + error.message;
+}
+</script>
+</body>
+</html>

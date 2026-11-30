@@ -413,6 +413,7 @@ reverse proxy are required before exposing the server outside a trusted network.
 | Setting                            | Applies to        | Default                    | Purpose                                 |
 | ---------------------------------- | ----------------- | -------------------------- | --------------------------------------- |
 | `-Dgame.debug.geometry=true`       | Client JVM        | `false`                    | Thin collision outlines                 |
+| `-Dgame.assets.proxy=<modes>`      | Client JVM        | `eager`                    | Image asset Proxy: `eager`/`virtual`, `protection`, `logging` |
 | `-Dgame.server.port=<PORT>`        | Direct server JVM | unset                      | Highest-precedence listening port       |
 | `SERVER_PORT` environment variable | Direct server JVM | `8080`                     | Listening port without the JVM property |
 | `SERVER_PORT` environment variable | Compose host      | `8080`                     | Host port mapped to container port 8080 |
@@ -575,3 +576,13 @@ volume (spawned total, per second and per kind, expired, evicted by the cap, pea
 draw and frame time as avg/p50/p95/p99/max in ms, frames, effective FPS, emit ns per particle); memory (bytes
 allocated by particle code in total, per spawned particle and split into emit/update/draw, sprites created and their
 bytes, heap start/peak/end, GC count and pause time, retained bytes per particle).
+
+## Image assets (Proxy)
+
+`AssetManager` serves every client image through the `ImageAssets` interface. The **Proxy** pattern lets the
+implementation be replaced at client startup with `-Dgame.assets.proxy=<comma list>`: `virtual` (delayed creation:
+decode each PNG on first use), `protection` (security: only well-formed catalog keys reach the loader) and `logging`
+(added functionality: per-key request counts and timings printed at exit). The default `eager` mode decodes the whole
+catalog at start, as before. Speed and memory results come from `scripts/benchmark-asset-proxy.sh`
+(`asset-proxy-stats.csv`). See [Proxy and image assets](docs/proxy-assets.md) for roles, switching examples and the
+results table, and [the class diagram](docs/uml/asset-proxy-classes.html).
