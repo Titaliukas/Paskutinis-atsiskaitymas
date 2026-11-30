@@ -22,7 +22,7 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
  */
 public final class GameClientFacade implements AutoCloseable {
     private final CharacterSelection selection = new CharacterSelection();
-    private final CommandHistory history = new CommandHistory();
+    private final SelectionHistory history = new SelectionHistory();
     private final ClientConnection connection = new ClientConnection(new ClientEvents() {
         @Override
         public void onConnectionStatus(ConnectionStatus status) {
@@ -37,20 +37,26 @@ public final class GameClientFacade implements AutoCloseable {
     public void selectCharacter(String character) {
         requireEdt();
         if (!selection.selectedCharacter().equals(character)) {
-            history.execute(new SelectCharacterCommand(selection, character));
+            SelectionMemento before = selection.save();
+            selection.select(character);
+            history.push(before);
         }
     }
 
     public void changeStat(SelectableStat stat, int value) {
         requireEdt();
         if (Objects.requireNonNull(stat, "stat").value(selection.stats()) != value) {
-            history.execute(new ChangeStatCommand(selection, stat, value));
+            SelectionMemento before = selection.save();
+            selection.changeStat(stat, value);
+            history.push(before);
         }
     }
 
     public void undoSelection() {
         requireEdt();
-        history.undo();
+        if (history.canUndo()) {
+            selection.restore(history.pop());
+        }
     }
 
     public String selectedCharacter() {

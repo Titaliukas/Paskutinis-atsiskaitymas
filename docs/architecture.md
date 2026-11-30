@@ -240,9 +240,9 @@ DTOs and never expose exceptions or domain objects.
 ## Lifecycle and deployment
 
 The client-side Facade is `GameClientFacade`. Its two clients, `ConnectionWindow` and the windowless
-`GameClientFacadeDemo`, each own a separate facade with one `CharacterSelection`, one `CommandHistory`, and one
-`ClientConnection`. No subsystem depends on the facade type or is exposed through a getter. The facade executes
-the existing commands through history, reads the build for `SELECT_CHARACTER`, and delegates transport/input/observer
+`GameClientFacadeDemo`, each own a separate facade with one `CharacterSelection`, one `SelectionHistory`, and one
+`ClientConnection`. No subsystem depends on the facade type or is exposed through a getter. The facade saves
+selection mementos into history, reads the build for `SELECT_CHARACTER`, and delegates transport/input/observer
 registration to the connection. Rendering, input-device choice, SDL, sizing and focus remain in the window.
 See the [demo commands](../README.md#facade-demonstration-without-a-game-window).
 
@@ -253,13 +253,15 @@ checks and prevents cancelled/previous sessions from changing history or UI. Cli
 directly on the EDT, without a second unguarded dispatch. Repeated identical connection statuses (for example,
 closing after disconnecting) are delivered once per observer.
 
-Character and stat selection after admission use a client-local Command pattern. `UndoableCommand` declares
-`execute()` and `undo()`; `SelectCharacterCommand` and `ChangeStatCommand` capture an immutable receiver snapshot
-at execution time and restore it on undo. `CharacterSelection` is the receiver, initially `SelectCharacter.DEFAULT_CHARACTER`
+Character and stat selection after admission use a client-local Memento pattern. Before each change,
+`CharacterSelection.save()` returns an opaque `SelectionMemento`; the state lives in the private nested
+`CharacterSelection.Snapshot`, so no other class can read it, and `restore()` accepts only mementos from the same
+originator. `CharacterSelection` is the originator, initially `SelectCharacter.DEFAULT_CHARACTER`
 with 100/100/100 stats, and accepts only `SelectCharacter.CHARACTERS`. Selecting another character resets all three stats;
 undo restores the exact previous character and allocation. See the [UML class diagram](character-selection.md).
-`CommandHistory` is the invoker: it pushes successfully executed commands onto a stack and undoes them in reverse
-order. Empty-history undo is a no-op; clearing history retains the receiver's current choice.
+`SelectionHistory` is the caretaker: it pushes mementos of successful changes onto a stack without inspecting them,
+and the facade restores them in reverse order. Empty-history undo is a no-op; clearing history retains the
+originator's current choice.
 
 `CharacterSelectionPanel` displays four Swing toggle cards using cached `<CHARACTER>_PORTRAIT` images from
 `AssetManager`. Cards retain standard keyboard activation and show a selection border, a Selected label and a
@@ -345,5 +347,5 @@ to `GameRuntime`, which creates the `GameSession` on the owner thread.
 
 Future slices can add more platform geometry to `Arena`, new application commands, versioned snapshot fields,
 and client interpolation without changing transport ownership. Existing Singleton, ItemFactory, Observer, platform Prototype and Template Method, Strategy, Adapter, Abstract Factory, Decorator and
-Command and Facade behavior remain intact. Player combat, projectiles and respawn are already implemented. Scoring,
+Memento and Facade behavior remain intact. Player combat, projectiles and respawn are already implemented. Scoring,
 persistence, authentication and runtime arena switching remain future work.

@@ -155,15 +155,19 @@ class CharacterSelectionPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             CharacterSelectionPanel panel = new CharacterSelectionPanel();
             CharacterSelection selection = new CharacterSelection();
-            CommandHistory history = new CommandHistory();
-            panel.setSelectionListener(character -> history.execute(new SelectCharacterCommand(selection, character)));
+            SelectionHistory history = new SelectionHistory();
+            panel.setSelectionListener(character -> {
+                SelectionMemento before = selection.save();
+                selection.select(character);
+                history.push(before);
+            });
             List<JToggleButton> cards = cards(panel);
             cards.get(1).doClick(0);
             cards.get(3).doClick(0);
-            history.undo();
+            selection.restore(history.pop());
             panel.setSelectedCharacter(selection.selectedCharacter());
             assertEquals("VACIJUS", selected(cards));
-            history.undo();
+            selection.restore(history.pop());
             panel.setSelectedCharacter(selection.selectedCharacter());
             assertEquals("PATASIJUS", selected(cards));
             assertFalse(history.canUndo());
