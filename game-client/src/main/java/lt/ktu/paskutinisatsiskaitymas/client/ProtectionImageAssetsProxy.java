@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  * item types, so only well-formed catalog keys ever reach the delegate. Anything else yields null (the renderer's
  * normal fallback) and is counted.
  */
-public final class deleProtectionImageAssetsProxy implements ImageAssets {
+public final class ProtectionImageAssetsProxy implements ImageAssets {
     private static final System.Logger LOG = System.getLogger(ProtectionImageAssetsProxy.class.getName());
     private static final Pattern KEY_SHAPE = Pattern.compile("[A-Z0-9_]{1,40}");
     private static final int MAX_LOGGED_KEYS = 256;

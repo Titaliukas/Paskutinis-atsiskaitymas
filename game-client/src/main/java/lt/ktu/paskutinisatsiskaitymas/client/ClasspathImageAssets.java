@@ -38,6 +38,9 @@ public final class ClasspathImageAssets implements ImageAssets {
         PORTRAITS.put("VACIJUS_PORTRAIT", new Portrait("VACIJUS", 0.280, 0.026, 0.391));
         PORTRAITS.put("JURGELINIS_PORTRAIT", new Portrait("JURGELINIS", 0.147, 0, 0.697));
         PORTRAITS.put("GOGIS_PORTRAIT", new Portrait("GOGIS", 0.376, 0, 0.254));
+        for (StateArt art : StateArt.values()) {
+            RESOURCES.put(stateKey(art), art.resourcePath());
+        }
         for (String key : ExaminatorArt.KEYS) {
             String resource = "assets/" + key + ".png";
             if (ClasspathImageAssets.class.getResource("/" + resource) != null) {
@@ -53,6 +56,11 @@ public final class ClasspathImageAssets implements ImageAssets {
         Set<String> keys = new LinkedHashSet<>(RESOURCES.keySet());
         keys.addAll(PORTRAITS.keySet());
         return Set.copyOf(keys);
+    }
+
+    /** Catalog key for a match-state banner; upper case so the protection proxy accepts it. */
+    static String stateKey(StateArt art) {
+        return "STATE_" + art.name();
     }
 
     static boolean isPortrait(String key) {
