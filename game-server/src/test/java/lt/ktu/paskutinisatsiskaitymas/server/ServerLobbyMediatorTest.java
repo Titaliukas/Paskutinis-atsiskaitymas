@@ -31,7 +31,7 @@ class ServerLobbyMediatorTest {
         }
 
         <T extends Message> T await(Class<T> type, Predicate<T> match) throws InterruptedException {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
             Message message;
             while ((message = inbox.poll(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) != null) {
                 if (type.isInstance(message) && match.test(type.cast(message))) {
@@ -97,6 +97,7 @@ class ServerLobbyMediatorTest {
         try (var mediator = new ServerLobbyMediator()) {
             var router = new MessageRouter(mediator);
             Participant combat = new Participant();
+            Participant combatGuest = new Participant();
             Participant training = new Participant();
             Participant guest = new Participant();
             Participant browser = new Participant();
@@ -114,7 +115,8 @@ class ServerLobbyMediatorTest {
 
             router.route(guest.session, new JoinLobby(training.session.lobbyCode, "Guest"));
             assertEquals(ArenaId.TRAINING, guest.last(LobbyState.class).arenaType());
-            for (Participant member : List.of(combat, training, guest)) {
+            router.route(combatGuest.session, new JoinLobby(combat.session.lobbyCode, "Combat guest"));
+            for (Participant member : List.of(combat, combatGuest, training, guest)) {
                 router.route(member.session, new SelectCharacter("GOGIS", StatAllocation.DEFAULT));
             }
             router.route(combat.session, new StartGame());
@@ -125,8 +127,10 @@ class ServerLobbyMediatorTest {
                     console(router, combat, "stat health 900"));
             assertTrue(console(router, guest, "stat health 237").success());
 
-            WorldSnapshot combatView = combat.await(WorldSnapshot.class, value -> value.players().size() == 1);
+            WorldSnapshot combatView = combat.await(WorldSnapshot.class,
+                    value -> value.match().phase() == MatchSnapshot.Phase.NPC_WAVE);
             assertEquals("combat", combatView.arena().arenaType());
+            assertEquals(2, combatView.players().size());
             assertEquals(2, combatView.npcs().size());
             assertEquals(100, player(combatView, combat).maxHealth());
             WorldSnapshot trainingView = training.await(WorldSnapshot.class,
@@ -197,7 +201,7 @@ class ServerLobbyMediatorTest {
             }
             expected.sort(String::compareTo);
             var running = new Participant();
-            mediator.create(running.session, new CreateLobby("Running host"));
+            mediator.create(running.session, new CreateLobby("Running host", ArenaId.TRAINING));
             mediator.select(running.session, new SelectCharacter("GOGIS", StatAllocation.DEFAULT));
             mediator.start(running.session);
             var full = new Participant();
@@ -338,7 +342,7 @@ class ServerLobbyMediatorTest {
             for (int iteration = 0; iteration < 10; iteration++) {
                 Participant racingHost = new Participant();
                 Participant racingGuest = new Participant();
-                mediator.create(racingHost.session, new CreateLobby("Host"));
+                mediator.create(racingHost.session, new CreateLobby("Host", ArenaId.TRAINING));
                 mediator.select(racingHost.session, new SelectCharacter("GOGIS", StatAllocation.DEFAULT));
                 String racingCode = racingHost.session.lobbyCode;
                 CountDownLatch race = new CountDownLatch(1);

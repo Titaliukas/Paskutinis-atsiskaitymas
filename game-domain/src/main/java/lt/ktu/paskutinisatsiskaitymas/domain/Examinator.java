@@ -175,7 +175,7 @@ public final class Examinator {
 
     private void enter(Phase next, double duration) { phase = next; phaseRemaining = duration; }
 
-    private void finish() {
+    void finish() {
         enter(Phase.IDLE, 0);
         locked = null;
         considered.clear();

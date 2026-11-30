@@ -34,7 +34,8 @@ class GameWebSocketServerTest {
     @Test
     void customBuildIsAppliedOverTheActualWebSocketJoinAndInputPath() throws Exception {
         Peer peer = connect("/game");
-        admit(peer, new CreateLobby("Custom"), new SelectCharacter("GOGIS", new StatAllocation(125, 125, 50)));
+        admit(peer, new CreateLobby("Custom", ArenaId.TRAINING),
+                new SelectCharacter("GOGIS", new StatAllocation(125, 125, 50)));
         Welcome welcome = peer.receive(Welcome.class, value -> true);
         startGame();
         WorldSnapshot joined = peer.receive(WorldSnapshot.class, value -> !value.players().isEmpty());
@@ -125,6 +126,7 @@ class GameWebSocketServerTest {
         startGame();
         WorldSnapshot snapshot = peer.receive(WorldSnapshot.class, value -> value.players().size() == 1);
         assertEquals("training", snapshot.arena().arenaType());
+        assertEquals(MatchSnapshot.Phase.TRAINING, snapshot.match().phase());
         assertEquals(new PlatformSnapshot(0, 448, 960, 92), snapshot.arena().platforms().getFirst());
         assertEquals(3, snapshot.arena().platforms().size());
         WorldSnapshot later = peer.receive(WorldSnapshot.class, value -> value.tick() > snapshot.tick()
@@ -140,8 +142,10 @@ class GameWebSocketServerTest {
         Peer first = connect("/game");
         Peer second = connect("/game");
         admit(first, new CreateLobby("First"));
-        admit(second, new CreateLobby("Second"));
         Welcome a = first.receive(Welcome.class, value -> value.nickname().equals("First"));
+        first.send(new StartGame());
+        assertEquals("COMBAT_REQUIRES_TWO_PLAYERS", first.receive(ErrorMessage.class, value -> true).code());
+        admit(second, new CreateLobby("Second"));
         Welcome b = second.receive(Welcome.class, value -> value.nickname().equals("Second"));
         assertNotEquals(a.playerId(), b.playerId());
         assertNotEquals(a.slot(), b.slot());
@@ -155,11 +159,18 @@ class GameWebSocketServerTest {
                 new PlatformSnapshot(0, 421, 960, 119)), initial.arena().platforms().subList(0, 4));
         assertEquals(6, initial.arena().platforms().size());
         assertEquals("combat", initial.arena().arenaType());
-        assertEquals(2, initial.npcs().size());
-        assertTrue(initial.npcs().stream().allMatch(npc -> List.of("PATROL", "CHASE", "ATTACK", "FLEE")
+        assertEquals(MatchSnapshot.Phase.STARTING, initial.match().phase());
+        assertTrue(initial.npcs().isEmpty());
+        WorldSnapshot countdown = first.receive(WorldSnapshot.class, value -> value.match().phase() == MatchSnapshot.Phase.COUNTDOWN);
+        assertEquals(3, countdown.match().remainingSeconds());
+        assertTrue(countdown.npcs().isEmpty());
+        WorldSnapshot wave = first.receive(WorldSnapshot.class, value -> value.match().phase() == MatchSnapshot.Phase.NPC_WAVE);
+        assertEquals(1, wave.match().waveNumber());
+        assertEquals(2, wave.npcs().size());
+        assertTrue(wave.npcs().stream().allMatch(npc -> List.of("PATROL", "CHASE", "ATTACK", "FLEE")
                 .contains(npc.activity())));
         WorldSnapshot secondView = second.receive(WorldSnapshot.class, value -> value.npcs().size() == 2);
-        assertEquals(initial.npcs().stream().map(NPCSnapshot::id).toList(),
+        assertEquals(wave.npcs().stream().map(NPCSnapshot::id).toList(),
                 secondView.npcs().stream().map(NPCSnapshot::id).toList());
         double firstX = player(initial, a).x();
         double secondX = player(initial, b).x();
@@ -171,6 +182,14 @@ class GameWebSocketServerTest {
         first.send(new InputState(1, false, false, false, false, false));
         first.send(new Ping("one"));
         assertEquals(new Pong("one"), first.receive(Pong.class, value -> value.requestId().equals("one")));
+
+        second.send(new LeaveLobby());
+        second.receive(LobbyClosed.class, value -> true);
+        WorldSnapshot finished = first.receive(WorldSnapshot.class, value -> value.match().phase() == MatchSnapshot.Phase.FINISHED);
+        assertEquals(new MatchSnapshot.Participant(a.playerId(), a.nickname()), finished.match().outcome().winner());
+        assertTrue(finished.match().eliminations().isEmpty());
+        WorldSnapshot later = first.receive(WorldSnapshot.class, value -> value.tick() > finished.tick());
+        assertEquals(finished.match().outcome(), later.match().outcome());
     }
 
     @Test
@@ -226,7 +245,7 @@ class GameWebSocketServerTest {
         startGame();
         Peer observer = players.getFirst();
         for (Peer peer : players) {
-            WorldSnapshot view = peer.receive(WorldSnapshot.class, value -> value.players().size() == 4);
+            WorldSnapshot view = peer.receive(WorldSnapshot.class, value -> value.match().phase() == MatchSnapshot.Phase.NPC_WAVE);
             assertEquals(4, view.players().stream().map(PlayerSnapshot::playerId).distinct().count());
             assertEquals(2, view.npcs().size());
         }
@@ -340,7 +359,7 @@ class GameWebSocketServerTest {
         Welcome alphaGuest = guest.receive(Welcome.class, value -> true);
         firstHost.receive(LobbyState.class, value -> value.members().size() == 2);
         Peer secondHost = connect("/game");
-        secondHost.send(new CreateLobby("Beta"));
+        secondHost.send(new CreateLobby("Beta", ArenaId.TRAINING));
         Welcome beta = secondHost.receive(Welcome.class, value -> true);
         String secondCode = secondHost.code.get(5, TimeUnit.SECONDS);
         assertNotEquals(firstCode, secondCode);
@@ -435,7 +454,7 @@ class GameWebSocketServerTest {
 
     private Peer joined(String nickname) throws Exception {
         Peer peer = connect("/game");
-        admit(peer, new CreateLobby(nickname));
+        admit(peer, new CreateLobby(nickname, ArenaId.TRAINING));
         peer.receive(Welcome.class, value -> value.nickname().equals(nickname));
         return peer;
     }
@@ -469,7 +488,7 @@ class GameWebSocketServerTest {
         }
 
         <T extends Message> T receive(Class<T> type, Predicate<T> predicate) throws Exception {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
             while (System.nanoTime() < deadline) {
                 String json = inbox.poll(100, TimeUnit.MILLISECONDS);
                 if (json == null) {

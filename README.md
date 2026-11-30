@@ -8,8 +8,8 @@ Each room has a 960×540 arena selected by the host at creation: **Combat** (def
 side passage) or **Training** (stadium background, ground and two moving platforms, no NPCs or passage). Both support up to four players,
 character/stat selection, combat, items, stress and respawn. Players create or join independent four-player
 rooms from a browser or by code, then choose and confirm a character. The host starts the game; starting closes entry, including
-reconnects. If the host leaves, the lobby closes for everyone. There is no persistence, authentication or match
-results. Combat and Training rooms can run on the same server. See [Builder and arenas](docs/builder-arenas.md) for the
+reconnects. If the host leaves, the lobby closes for everyone. Combat runs recurring NPC waves and ends when at
+most one active player remains. Combat and Training rooms can run on the same server. See [Builder and arenas](docs/builder-arenas.md) for the
 UML mapping, coordinates and verification.
 
 ## Stack and architecture
@@ -144,7 +144,19 @@ and click **Join by code**. Repeat in additional terminals with other nicknames 
 
 After entering a room, choose a character, adjust its stats, and click **Confirm character**. The waiting
 room shows confirmed portraits and marks members who are still choosing. The host can click **Start game**
-when all current players have confirmed. One to four players may start. See [Mediator and lobbies](docs/mediator-lobbies.md).
+when all current players have confirmed. Combat starts with two to four players. Training starts with one to four.
+See [Mediator and lobbies](docs/mediator-lobbies.md).
+
+### Demonstrate Combat with Alice and Bob
+
+1. Create a **Combat** room as Alice, then join it as Bob. Select **Vacijus** in both clients, confirm both
+   characters, and click **Start game** as Alice.
+   Both clients show the two-second title, the **3 → 2 → 1** countdown, **FIGHT**, and the banner for wave 1.
+2. Try moving or attacking during the countdown. Movement becomes active in wave 1, and attacks require a fresh
+   press. With both players standing at their spawns, press **L** on each client when **FIGHT** appears. The two
+   Examinators can clear the wave. Watch the five-second cooldown, two-second warning, then wave 2.
+3. Either player becomes a spectator at 100% stress. If Bob leaves with only Alice still in the arena, Alice sees
+   the victory banner with her nickname. The result stays visible until Alice leaves the room.
 
 In a running **Training** game, press `/` or click **/ Console** to open the console. Press Enter to run a
 command and Esc to return to the game. Each player can change their own character.
@@ -232,7 +244,7 @@ java -Djava.awt.headless=true -cp game-client/target/game-client.jar \
 ```
 
 Both arguments are optional (defaults: `ws://localhost:8080/game`, `FacadeDemo`). The demo prints character/stat
-changes after creating a room, restores VACIJUS with 75/125/100 via undo, confirms, starts the game, receives a `WORLD_SNAPSHOT`, then disconnects
+changes after creating a Training room, restores VACIJUS with 75/125/100 via undo, confirms, starts the game, receives a `WORLD_SNAPSHOT`, then disconnects
 and closes its HTTP client. It uses the EDT for facade operations and waits on the main thread for at most 12
 seconds; failure prints an error and exits unsuccessfully. Stop the server with Ctrl+C afterwards. The runnable
 client JAR's main class remains `GameClientMain`.
@@ -427,7 +439,7 @@ The `/game` endpoint accepts JSON text messages with explicit stable types:
 - `WELCOME`: returns connection UUID, assigned player UUID, slot, and nickname.
 - `SELECT_CHARACTER`: confirms the chosen character and integer health, speed, and jump percentages.
 - `LOBBY_STATE`: publishes code, arena, host ID, game phase and roster. A null character means the member is still choosing.
-- `START_GAME`: starts the game and locks admission once the host and every guest have confirmed.
+- `START_GAME`: locks admission and starts Combat with two to four confirmed players, or Training with one to four.
 - `LEAVE_LOBBY` / `LOBBY_CLOSED`: leave or acknowledge closure and return to the browser over the same connection.
 - `INPUT`: sends a monotonically sequenced complete left/right/jump/ranged/melee/examinator/prone state, never position or velocity.
 - `WORLD_SNAPSHOT`: broadcasts validated `arenaType` (`combat` or `training`), arena/platform geometry, players (including health, character choice, stress and `slowed`/`prone`), items,
@@ -437,6 +449,9 @@ The `/game` endpoint accepts JSON text messages with explicit stable types:
   velocity and `returning` flag. Client and server must use this same snapshot format; older snapshots
   missing these fields are rejected.
 - `WORLD_SNAPSHOT.examinators`: per-owner drone phase/position/emitter/aim/cooldown, simulation time, and individually sequenced 0.2-second pre-hit laser feedback. These are separate from ordinary RANGED/MELEE attacks.
+- `WORLD_SNAPSHOT.match`: the phase, remaining simulation seconds, wave number, upcoming spawn positions during
+  the warning, and eliminated player IDs and nicknames. An unfinished match has `outcome: null`. A finished
+  match carries an `outcome` object with a winner or with `winner: null`.
 - `PING`/`PONG`: application-level liveness round trip.
 - `ERROR`: reports malformed input, wrong direction, missing handshake, capacity, or queue pressure.
 
@@ -502,7 +517,7 @@ A successful ATTACK can be shorter than a snapshot interval; the client latches 
 monotonic attempt sequence while keeping the server activity label truthful.
 
 Current limitations: direct snapshot rendering may look less smooth on slow networks; there is no prediction,
-interpolation, multi-frame animation, sound, menu, match lifecycle, or Internet security layer.
+interpolation, multi-frame animation, sound, menu, or Internet security layer.
 
 ## Builder demonstration
 

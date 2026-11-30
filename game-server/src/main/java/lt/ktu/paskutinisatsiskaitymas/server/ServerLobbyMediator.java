@@ -168,6 +168,8 @@ final class ServerLobbyMediator implements LobbyMediator {
             error(participant, "LOBBY_STARTED", "The game has already started");
         } else if (lobby.members.values().stream().anyMatch(member -> member.join() == null)) {
             error(participant, "CHARACTERS_PENDING", "Everyone must confirm their character before starting");
+        } else if (lobby.arena.type() == ArenaType.COMBAT && lobby.members.size() < 2) {
+            error(participant, "COMBAT_REQUIRES_TWO_PLAYERS", "Combat needs at least two confirmed players");
         } else {
             lobby.runtime = new GameRuntime(snapshot -> publishGame(lobby, snapshot),
                     event -> publishGame(lobby, event), lobby.arena);

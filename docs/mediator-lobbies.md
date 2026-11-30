@@ -67,7 +67,8 @@ coordination point. This server mediator complements the existing client Facade 
    `LOBBY_STATE`, including the arena. The member's character is null until confirmed.
 3. `SELECT_CHARACTER {character, stats}` validates and records the build. The next `LOBBY_STATE` with the
    member's character acknowledges confirmation and clears the client's undo history.
-4. `START_GAME` checks host identity and confirmation for every current member. The mediator locks admission,
+4. `START_GAME` checks host identity and confirmation for every current member. Combat requires at least two
+   confirmed players. Training can start with one. The mediator locks admission,
    queues the joins, publishes `RUNNING`, and starts the room's game loop.
 5. Gameplay commands, snapshots, and events stay within the room's runtime. Each runtime uses its own world,
    built from the arena selected when the room was created.
@@ -86,6 +87,7 @@ all lobbies and waits for cleanup completion. Each runtime retains the existing 
 
 Admission errors include `LOBBY_NOT_FOUND`, `LOBBY_FULL`, `LOBBY_STARTED`, and `ALREADY_CONNECTED`.
 Unauthorized start returns `HOST_REQUIRED`, and an unfinished roster returns `CHARACTERS_PENDING`.
+Starting solo Combat returns `COMBAT_REQUIRES_TWO_PLAYERS`.
 Invalid builds return `INVALID_STATS`. Early input returns `GAME_NOT_STARTED`. Players stay connected
 when the server rejects a room request. Deploy the updated client and server together because the room
 protocol changed. Nicknames and lobby codes are display and routing identifiers.

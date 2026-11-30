@@ -3,6 +3,7 @@ package lt.ktu.paskutinisatsiskaitymas.server;
 import java.util.Objects;
 import java.util.UUID;
 import lt.ktu.paskutinisatsiskaitymas.domain.Arena;
+import lt.ktu.paskutinisatsiskaitymas.domain.ArenaType;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -48,7 +49,10 @@ final class GameRuntime implements AutoCloseable {
     }
 
     private void initializeWorld() {
-        match = new MatchController(new GameSession(UUID.randomUUID(), arena));
+        UUID sessionId = UUID.randomUUID();
+        var session = arena.type() == ArenaType.COMBAT ? GameSession.awaitingNpcWave(sessionId, arena)
+                : new GameSession(sessionId, arena);
+        match = new MatchController(session);
         loop = new AuthoritativeGameLoop(commands, match);
         match.session().subscribe(new EventLogObserver());
         match.session().subscribe(stats);
@@ -85,7 +89,7 @@ final class GameRuntime implements AutoCloseable {
             loop.tick();
             int ticksPerSnapshot = GameConstants.TICK_RATE / SNAPSHOT_RATE;
             if (loop.tickNumber() % ticksPerSnapshot == 0) {
-                broadcaster.accept(SnapshotMapper.map(loop.tickNumber(), match.session()));
+                broadcaster.accept(SnapshotMapper.map(loop.tickNumber(), match));
             }
         } catch (RuntimeException exception) {
             LOG.log(System.Logger.Level.ERROR, "Authoritative game tick failed", exception);

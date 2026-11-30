@@ -31,7 +31,8 @@ Platformų UUID lieka atskiri. Skirtingos sesijos iš tų pačių aprašų gauna
 `ArenaSelection` kuriant lobby parenka konkretų builderį ir perduoda jį Director.
 Produktas perduodamas į `GameWebSocketServer` → `GameRuntime` → `GameSession` → esamą kilpą.
 `GameSession.createDefault()` taip pat naudoja Director su Combat builderiu.
-Sesija inicializacijos metu kiekvienam `NPCSpawn` kviečia esamą `spawnNPC(...)`; antros elgesio sistemos nėra.
+Combat lobby sesija paleidžiama be NPC. Kiekvienos bangos pradžioje `NpcWaveState` inicijuoja visų `NPCSpawn`
+aprašų kūrimą per `GameSession.spawnNPC(...)`.
 
 ## v2 resursai ir koordinatės
 
@@ -73,7 +74,7 @@ siekia maždaug X=44 ir X=916). `GameCharacter` saugo gautą pradinę poziciją 
 | 1 | (360,151) | [45,873] | Stogas Y=215; 915 − kūno plotis 42 |
 | 2 | (580,357) | [530,650] | Žemė Y=421 |
 
-Training turi žemę, dvi judančias platformas, keturias vietas ir 0 NPC. Combat turi tiksliai 2 NPC, sukuriamus per esamą
+Training turi žemę, dvi judančias platformas, keturias vietas ir 0 NPC. Kiekvienoje Combat bangoje sukuriami 2 NPC per
 `spawnNPC(...)` ir Strategy valdiklius. Sesijos nesidalija gyvais NPC ar valdikliais.
 Daiktai toliau atsiranda pagal `Arena.groundY − 64` ir esamą rinkimo semantiką; jų 16 vienetų surinkimo
 spindulys nepakeistas. Tik ikonos grafinis dydis sumažintas iki **22 world units**, shield žymė iki **20**.
@@ -218,7 +219,7 @@ Pavyzdžiai: `combat-service-960x540.png`, `combat-left-opening-640x360-debug.pn
 kad aptarnavimo platforma matoma, šešėlis priklauso nuo atramos/grounded, o daikto grafika telpa į 22 vienetus.
 `GamePanelArenaTest` tikrina foną, matmenis, debug, resize ir centravimą. Dydžio parinkimo testai išlaikyti.
 
-Vienas serveris turi vieną areną. Nėra lobby, kambarių, Facade, viešos serverio prieigos ar kliento prognozavimo.
+Viename serveryje vienu metu gali veikti keli Combat ir Training lobby. Kiekvienas turi atskirą sesiją.
 
 Ankstesnės v2 užduoties patikros įrašas (ne šio dokumentacijos pakeitimo testavimo rezultatas):
 **216 testų**, 0 failures, 0 errors, 0 skipped (domain 82, application 4, protocol 53,

@@ -11,4 +11,5 @@ import java.util.Optional;
 public interface CommandQueue<C> {
     boolean offer(C command);
     Optional<C> poll();
+    int size();
 }

@@ -1,13 +1,15 @@
 package lt.ktu.paskutinisatsiskaitymas.server;
 
-import java.util.Map;
 import java.util.UUID;
+import lt.ktu.paskutinisatsiskaitymas.application.JoinPlayerCommand;
+import lt.ktu.paskutinisatsiskaitymas.application.MatchController;
 import lt.ktu.paskutinisatsiskaitymas.domain.ArenaType;
 import lt.ktu.paskutinisatsiskaitymas.domain.CharacterType;
+import lt.ktu.paskutinisatsiskaitymas.domain.GameConstants;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameSession;
-import lt.ktu.paskutinisatsiskaitymas.domain.Player;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
 import lt.ktu.paskutinisatsiskaitymas.protocol.JsonMessageCodec;
+import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -16,10 +18,12 @@ class ArenaSelectionTest {
     void movingGeometrySurvivesJSONAndEarlierSnapshotsRemainDetached() throws Exception {
         var codec = new JsonMessageCodec();
         for (ArenaId type : ArenaId.values()) {
-            GameSession session = new GameSession(UUID.randomUUID(), ArenaSelection.create(type));
-            var before = SnapshotMapper.map(0, session);
-            session.advance(Map.of(), 0.5);
-            var after = SnapshotMapper.map(1, session);
+            MatchController match = runningMatch(type);
+            var before = SnapshotMapper.map(0, match);
+            for (int tick = 0; tick < GameConstants.TICK_RATE / 2; tick++) {
+                match.advance(GameConstants.TICK_SECONDS);
+            }
+            var after = SnapshotMapper.map(1, match);
             int horizontalIndex = type == ArenaId.COMBAT ? 4 : 1;
             var horizontalBefore = before.arena().platforms().get(horizontalIndex);
             var horizontalAfter = after.arena().platforms().get(horizontalIndex);
@@ -48,11 +52,9 @@ class ArenaSelectionTest {
     void mapsBothRealArenaIdentitiesGeometrySpawnsAndNPCsThroughJSON() throws Exception {
         var codec = new JsonMessageCodec();
         for (ArenaId type : ArenaId.values()) {
-            GameSession session = new GameSession(UUID.randomUUID(), ArenaSelection.create(type));
-            for (int i = 0; i < 4; i++) {
-                session.addPlayer(new Player(UUID.randomUUID(), "Player " + i), i, CharacterType.values()[i]);
-            }
-            var snapshot = SnapshotMapper.map(0, session);
+            MatchController match = runningMatch(type);
+            GameSession session = match.session();
+            var snapshot = SnapshotMapper.map(0, match);
             assertEquals(type.id(), snapshot.arena().arenaType());
             assertEquals(session.arena().platforms().size(), snapshot.arena().platforms().size());
             assertEquals(session.arena().npcSpawns().size(), snapshot.npcs().size());
@@ -68,5 +70,38 @@ class ArenaSelectionTest {
             }
             assertEquals(snapshot, codec.decode(codec.encode(snapshot)));
         }
+    }
+
+    @Test
+    void warningSnapshotContainsExactlyTheAuthoritativeSpawnCoordinates() throws Exception {
+        MatchController match = runningMatch(ArenaId.COMBAT);
+        var session = match.session();
+        session.npcControllerIds().forEach(session::removeNPC);
+        match.advance(GameConstants.TICK_SECONDS);
+        for (int tick = 0; tick < 5 * GameConstants.TICK_RATE; tick++) {
+            match.advance(GameConstants.TICK_SECONDS);
+        }
+        var snapshot = SnapshotMapper.map(601, match);
+        assertEquals(MatchSnapshot.Phase.WAVE_WARNING, snapshot.match().phase());
+        assertEquals(2, snapshot.match().remainingSeconds());
+        assertEquals(1, snapshot.match().waveNumber());
+        assertTrue(snapshot.npcs().isEmpty());
+        assertEquals(session.arena().npcSpawns().stream().map(spawn -> new MatchSnapshot.SpawnPoint(
+                spawn.position().x(), spawn.position().y())).toList(), snapshot.match().upcomingSpawns());
+        var codec = new JsonMessageCodec();
+        assertEquals(snapshot, codec.decode(codec.encode(snapshot)));
+    }
+
+    private static MatchController runningMatch(ArenaId type) {
+        var match = new MatchController(GameSession.awaitingNpcWave(UUID.randomUUID(), ArenaSelection.create(type)));
+        for (int slot = 0; slot < 4; slot++) {
+            match.handle(new JoinPlayerCommand(UUID.randomUUID(), slot, "Player " + slot, CharacterType.values()[slot]));
+        }
+        if (type == ArenaId.COMBAT) {
+            for (int tick = 0; tick < 5 * GameConstants.TICK_RATE; tick++) {
+                match.advance(GameConstants.TICK_SECONDS);
+            }
+        }
+        return match;
     }
 }

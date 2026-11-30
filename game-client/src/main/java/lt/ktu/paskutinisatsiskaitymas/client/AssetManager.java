@@ -47,6 +47,9 @@ public final class AssetManager {
                 load(loaded, key, resource);
             }
         }
+        for (StateArt art : StateArt.values()) {
+            load(loaded, art.resourcePath(), art.resourcePath());
+        }
         images = Map.copyOf(loaded);
     }
 
@@ -59,6 +62,8 @@ public final class AssetManager {
     public Image getImage(String key) {
         return images.get(key);
     }
+
+    Image stateImage(StateArt art) { return getImage(art.resourcePath()); }
 
     /** Selects by the validated transport identity; never by a display name or domain type. */
     public Image arenaBackground(String arenaType) {

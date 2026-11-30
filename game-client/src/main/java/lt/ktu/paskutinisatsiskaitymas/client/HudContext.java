@@ -8,7 +8,12 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
  * The layout numbers are computed once here, not separately by each element.
  */
 record HudContext(int width, int height, WorldSnapshot snapshot, UUID localPlayerId, String notification,
-        AssetManager assets) {
+        AssetManager assets, MatchPresentation.Banner matchBanner) {
+
+    HudContext(int width, int height, WorldSnapshot snapshot, UUID localPlayerId, String notification,
+            AssetManager assets) {
+        this(width, height, snapshot, localPlayerId, notification, assets, null);
+    }
 
     /** Snapshot order and the local player's identity never determine another owner's ability status. */
     String examinatorStatus(UUID ownerId) {

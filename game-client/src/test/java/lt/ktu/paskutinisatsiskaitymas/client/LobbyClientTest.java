@@ -177,8 +177,14 @@ class LobbyClientTest {
             panel.showLobby(new LobbyState("ABC123", host, LobbyState.Phase.RUNNING, state.members()), host);
             assertFalse(start.isEnabled());
             panel.showLobby(new LobbyState("ABC123", host, LobbyState.Phase.WAITING, List.of(state.members().getFirst())), host);
+            assertFalse(start.isEnabled());
+            var readiness = (javax.swing.JLabel) actions.getComponent(0);
+            assertTrue(readiness.getText().contains("at least two"));
             var departedCard = (javax.swing.JPanel) roster.getComponent(1);
             assertEquals("Empty player slot", departedCard.getComponent(0).getAccessibleContext().getAccessibleName());
+            panel.showLobby(new LobbyState("ABC123", host, LobbyState.Phase.WAITING,
+                    List.of(state.members().getFirst()), ArenaId.TRAINING), host);
+            assertTrue(start.isEnabled());
         });
     }
 

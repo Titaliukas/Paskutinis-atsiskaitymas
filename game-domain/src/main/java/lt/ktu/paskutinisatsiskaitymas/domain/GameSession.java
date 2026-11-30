@@ -14,6 +14,7 @@ public final class GameSession {
     private final UUID id;
     private final Arena arena;
     private final PlayerTargets characters = new PlayerTargets();
+    private final Map<UUID, Player> spectators = new LinkedHashMap<>();
     private final NpcTargets NPCs = new NpcTargets();
     private final Map<UUID, Examinator> examinators = new LinkedHashMap<>();
     private final Map<Integer, NPCBehaviorController> NPCControllers = new LinkedHashMap<>();
@@ -28,13 +29,21 @@ public final class GameSession {
     private final Map<UUID, Attack> activeAttacks = new LinkedHashMap<>();
 
     public GameSession(UUID id, Arena arena) {
+        this(id, arena, true);
+    }
+
+    public static GameSession awaitingNpcWave(UUID id, Arena arena) {
+        return new GameSession(id, arena, false);
+    }
+
+    private GameSession(UUID id, Arena arena, boolean spawnInitialNpcs) {
         this.id = Objects.requireNonNull(id, "id");
         Objects.requireNonNull(arena, "arena");
         this.arena = new Arena(arena.name(), arena.type(), arena.width(), arena.height(),
                 arena.platforms().stream().map(Platform::clone).toList(), arena.playerSpawns(),
                 arena.npcSpawns(), arena.groundY(), arena.sidePassage());
-        for (NPCSpawn spawn : arena.npcSpawns()) {
-            spawnNPC(spawn.id(), spawn.position(), spawn.leftBoundary(), spawn.rightBoundary());
+        if (spawnInitialNpcs) {
+            spawnArenaNpcs();
         }
     }
 
@@ -51,11 +60,11 @@ public final class GameSession {
         Objects.requireNonNull(characterType, "characterType");
         Objects.requireNonNull(build, "build");
 
-        if (characters.size() >= GameConstants.MAX_PLAYERS) {
+        if (characters.size() + spectators.size() >= GameConstants.MAX_PLAYERS) {
             throw new IllegalStateException("The match already has four players");
         }
 
-        if (characters.containsKey(player.id())
+        if (characters.containsKey(player.id()) || spectators.containsKey(player.id())
                 || characters.values().stream()
                         .anyMatch(character -> character.state().slot() == slot)) {
             throw new IllegalArgumentException("Player ID and slot must be unique");
@@ -86,6 +95,22 @@ public final class GameSession {
     }
 
     public void removePlayer(UUID playerId) {
+        GameCharacter removed = removeCharacter(playerId);
+        Player leaving = removed == null ? spectators.remove(playerId) : new Player(playerId, removed.state().nickname());
+        if (leaving != null) {
+            publish(new PlayerLeftEvent(leaving.id(), leaving.nickname()));
+        }
+    }
+
+    public void eliminatePlayer(UUID playerId) {
+        GameCharacter removed = removeCharacter(playerId);
+        if (removed != null) {
+            spectators.put(playerId, new Player(playerId, removed.state().nickname()));
+            activeAttacks.values().removeIf(attack -> attack.sourceId().equals(playerId));
+        }
+    }
+
+    private GameCharacter removeCharacter(UUID playerId) {
         GameCharacter removed = characters.remove(Objects.requireNonNull(playerId, "playerId"));
         if (removed != null) {
             examinators.remove(playerId);
@@ -95,8 +120,14 @@ public final class GameSession {
             targetCharacters.remove(targetId);
             projectiles.removeTarget(targetId);
             NPCControllers.values().forEach(controller -> controller.clearTarget(targetId));
-            publish(new PlayerLeftEvent(playerId, removed.state().nickname()));
         }
+        return removed;
+    }
+
+    public void clearCombatEffects() {
+        examinators.values().forEach(Examinator::finish);
+        activeAttacks.clear();
+        projectiles.clear();
     }
 
     public void resetTrainingPlayer(UUID playerId) {
@@ -234,6 +265,16 @@ public final class GameSession {
                 GameConstants.NPC_MAX_FLEE_SECONDS);
         NPCs.put(npcId, npc);
         NPCControllers.put(npcId, controller);
+    }
+
+    public void spawnArenaNpcs() {
+        for (NPCSpawn spawn : arena.npcSpawns()) {
+            spawnNPC(spawn.id(), spawn.position(), spawn.leftBoundary(), spawn.rightBoundary());
+        }
+    }
+
+    public boolean hasLivingNpcs() {
+        return NPCs.values().stream().anyMatch(NPC::alive);
     }
 
     public void removeNPC(Integer npcId) {

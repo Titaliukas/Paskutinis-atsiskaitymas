@@ -68,13 +68,14 @@ class HudCompositeTest {
     }
 
     @Test
-    void hudIsATreeOfTwoCardGroupsAndANotification() {
+    void hudDrawsCardsAndNotificationsBelowTheMatchOverlay() {
         HudGroup root = Hud.create();
         assertEquals("Hud", root.name());
-        assertEquals(3, root.children().size());
+        assertEquals(4, root.children().size());
         HudGroup top = assertInstanceOf(HudGroup.class, root.children().get(0));
         HudGroup bottom = assertInstanceOf(HudGroup.class, root.children().get(1));
         assertInstanceOf(NotificationElement.class, root.children().get(2));
+        assertInstanceOf(MatchOverlayElement.class, root.children().get(3));
         assertEquals(List.of(0, 1), top.children().stream()
                 .map(child -> ((PlayerCardElement) child).slot()).toList());
         assertEquals(List.of(2, 3), bottom.children().stream()

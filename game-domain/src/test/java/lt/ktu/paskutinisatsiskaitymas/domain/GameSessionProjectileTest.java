@@ -59,6 +59,25 @@ class GameSessionProjectileTest {
     }
 
     @Test
+    void clearCombatEffectsStopsAbilitiesAndRemovesBothKindsOfAttack() {
+        GameSession session = session(1);
+        tick(session, 36);
+        assertFalse(session.projectiles().isEmpty());
+        assertTrue(session.startExaminator(playerId));
+        session.startAttack(playerId, AttackType.RANGED);
+        assertFalse(session.activeAttacks().isEmpty());
+
+        session.clearCombatEffects();
+
+        assertTrue(session.projectiles().isEmpty());
+        assertTrue(session.activeAttacks().isEmpty());
+        var ability = session.examinators().getFirst();
+        assertEquals("IDLE", ability.phase());
+        assertTrue(ability.shots().isEmpty());
+        assertTrue(ability.cooldownRemaining() > 0);
+    }
+
+    @Test
     void disconnectAndNPCRemovalCleanUpProjectilesAndReconnectCannotReuseTarget() {
         GameSession session = session(1);
         tick(session, 36);

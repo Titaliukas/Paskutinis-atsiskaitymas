@@ -19,6 +19,7 @@ import java.util.Random;
 import java.util.UUID;
 import javax.swing.JPanel;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ItemSnapshot;
+import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot.Phase;
 import lt.ktu.paskutinisatsiskaitymas.protocol.NPCSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.PlayerSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ProjectileSnapshot;
@@ -45,6 +46,7 @@ final class GamePanel extends JPanel {
     private long notificationUntil;
     private final ExaminatorPresentation examinatorPresentation;
     private final NPCPresentation npcPresentation = new NPCPresentation();
+    private final MatchPresentation matchPresentation = new MatchPresentation();
     /** Measures one play session: from the first snapshot until the game is cleared (disconnect or window close). */
     private final ParticleStats particleStats = new ParticleStats("gameplay");
     private final ParticleSystem particles;
@@ -57,13 +59,15 @@ final class GamePanel extends JPanel {
     private final javax.swing.Timer notificationTimer = new javax.swing.Timer(30, event -> refreshPresentation());
 
     private void refreshPresentation() {
-        boolean notificationActive = notification != null && System.nanoTime() - notificationUntil < 0;
+        long now = System.nanoTime();
+        boolean notificationActive = notification != null && now - notificationUntil < 0;
         if (!notificationActive) {
             notification = null;
         }
-        advanceParticles(System.nanoTime());
+        advanceParticles(now);
+        matchPresentation.advance(now);
         if (!notificationActive && !npcPresentation.hasActiveLatch() && !particles.isActive()
-                && !examinatorPresentation.isActive()) {
+                && !examinatorPresentation.isActive() && matchPresentation.banner() == null) {
             notificationTimer.stop();
         }
         repaint();
@@ -133,7 +137,9 @@ final class GamePanel extends JPanel {
         snapshot = value;
         npcPresentation.update(value.npcs());
         examinatorPresentation.update(value.examinators());
-        if (npcPresentation.hasActiveLatch() || particles.isActive() || examinatorPresentation.isActive()) {
+        matchPresentation.accept(value.match(), now);
+        if (npcPresentation.hasActiveLatch() || particles.isActive() || examinatorPresentation.isActive()
+                || matchPresentation.banner() != null) {
             notificationTimer.start();
         }
         repaint();
@@ -147,6 +153,7 @@ final class GamePanel extends JPanel {
                     Map.of(ParticleStats.PARTICLE_CAP, String.valueOf(ParticleSystem.DEFAULT_MAX_PARTICLES))));
         }
         snapshot = null;
+        matchPresentation.clear();
         npcPresentation.clear();
         examinatorPresentation.clear();
         particles.clear();
@@ -200,6 +207,7 @@ final class GamePanel extends JPanel {
                 world.translate(offsetX, offsetY);
                 world.scale(scale, scale);
                 ArenaGeometryRenderer.draw(world, snapshot.arena(), debugGeometry);
+                drawSpawnMarkers(world);
             } finally {
                 world.dispose();
             }
@@ -235,10 +243,24 @@ final class GamePanel extends JPanel {
             } finally {
                 effects.dispose();
             }
-            hud.draw(g, new HudContext(getWidth(), getHeight(), snapshot, localPlayerId, notification, assets));
+            String message = snapshot.match().phase() == Phase.FINISHED ? null : notification;
+            hud.draw(g, new HudContext(getWidth(), getHeight(), snapshot, localPlayerId, message, assets,
+                    matchPresentation.banner()));
         } finally {
             g.dispose();
             particleStats.recordFrame(System.nanoTime() - frameStart);
+        }
+    }
+
+    private void drawSpawnMarkers(Graphics2D world) {
+        Image marker = assets.stateImage(StateArt.NPC_SPAWN_MARKER);
+        if (marker == null) {
+            return;
+        }
+        int size = 80;
+        for (var spawn : snapshot.match().upcomingSpawns()) {
+            world.drawImage(marker, (int) Math.round(spawn.x() - size / 2.0),
+                    (int) Math.round(spawn.y() - size / 2.0), size, size, null);
         }
     }
 

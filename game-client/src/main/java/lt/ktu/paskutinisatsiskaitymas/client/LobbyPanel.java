@@ -16,6 +16,7 @@ import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyMember;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyState;
 
@@ -59,9 +60,14 @@ final class LobbyPanel extends JPanel {
         roster.repaint();
         boolean host = state.hostId().equals(localPlayerId);
         boolean allConfirmed = state.members().stream().allMatch(member -> member.character() != null);
+        boolean enoughPlayers = state.arenaType() == ArenaId.TRAINING || state.members().size() >= 2;
         start.setVisible(host);
-        canStart = host && allConfirmed && state.phase() == LobbyState.Phase.WAITING;
-        readiness.setText(allConfirmed ? "Waiting for the host to start." : "Waiting for all players to choose.");
+        canStart = host && enoughPlayers && allConfirmed && state.phase() == LobbyState.Phase.WAITING;
+        if (!enoughPlayers) {
+            readiness.setText("Combat needs at least two confirmed players.");
+        } else {
+            readiness.setText(allConfirmed ? "Waiting for the host to start." : "Waiting for all players to choose.");
+        }
         start.setEnabled(canStart && !busy);
     }
 

@@ -1,10 +1,13 @@
 package lt.ktu.paskutinisatsiskaitymas.server;
 
 import lt.ktu.paskutinisatsiskaitymas.domain.GameConstants;
-import lt.ktu.paskutinisatsiskaitymas.domain.GameSession;
+import lt.ktu.paskutinisatsiskaitymas.application.MatchController;
+import lt.ktu.paskutinisatsiskaitymas.application.MatchPhase;
+import lt.ktu.paskutinisatsiskaitymas.domain.Player;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.SidePassageSnapshot;
 import java.util.Locale;
+import java.util.List;
 import lt.ktu.paskutinisatsiskaitymas.protocol.AttackSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.PlatformSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.PlayerSnapshot;
@@ -12,6 +15,7 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ExaminatorSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ExaminatorShotSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ItemSnapshot;
+import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.NPCSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ProjectileSnapshot;
 
@@ -19,7 +23,8 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.ProjectileSnapshot;
 final class SnapshotMapper {
     private SnapshotMapper() { }
 
-    static WorldSnapshot map(long tick, GameSession session) {
+    static WorldSnapshot map(long tick, MatchController match) {
+        var session = match.session();
         ArenaSnapshot arena = new ArenaSnapshot(session.arena().type().id(), session.arena().width(), session.arena().height(),
                 session.arena().platforms().stream()
                         .map(platform -> new PlatformSnapshot(platform.position().x(), platform.position().y(),
@@ -56,6 +61,20 @@ final class SnapshotMapper {
                 state.aim().x(), state.aim().y(), state.shots().stream().map(shot -> new ExaminatorShotSnapshot(
                         shot.sequence(), shot.origin().x(), shot.origin().y(), shot.endpoint().x(), shot.endpoint().y(),
                         shot.remainingSeconds())).toList())).toList();
-        return new WorldSnapshot(tick, arena, players, items, npcs, attacks, projectiles, examinators);
+        List<MatchSnapshot.SpawnPoint> upcomingSpawns = match.phase() == MatchPhase.WAVE_WARNING
+                ? session.arena().npcSpawns().stream().map(spawn -> new MatchSnapshot.SpawnPoint(
+                        spawn.position().x(), spawn.position().y())).toList()
+                : List.of();
+        var result = match.result();
+        MatchSnapshot.Outcome outcome = result == null ? null
+                : new MatchSnapshot.Outcome(result.winner() == null ? null : participant(result.winner()));
+        var state = new MatchSnapshot(MatchSnapshot.Phase.valueOf(match.phase().name()), match.remainingPhaseSeconds(),
+                match.waveNumber(), upcomingSpawns, match.eliminatedPlayers().stream().map(SnapshotMapper::participant)
+                        .toList(), outcome);
+        return new WorldSnapshot(tick, arena, players, items, npcs, attacks, projectiles, examinators, state);
+    }
+
+    private static MatchSnapshot.Participant participant(Player player) {
+        return new MatchSnapshot.Participant(player.id(), player.nickname());
     }
 }
