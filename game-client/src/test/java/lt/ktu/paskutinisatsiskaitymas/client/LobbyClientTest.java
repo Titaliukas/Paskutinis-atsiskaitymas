@@ -107,7 +107,16 @@ class LobbyClientTest {
             List<LobbyMember> members = List.of(choosing.getFirst(), new LobbyMember(guest, 1, "Guest", "GOGIS"));
             peer.send(new LobbyState("ABC123", host, LobbyState.Phase.WAITING, members));
             assertEquals(members, states.poll(5, TimeUnit.SECONDS).members());
-            SwingUtilities.invokeAndWait(() -> assertFalse(facade.canUndoSelection()));
+            // The LOBBY status that clears the undo history is emitted after onLobbyState, so wait for it.
+            boolean[] canUndo = {true};
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (canUndo[0] && System.nanoTime() < deadline) {
+                SwingUtilities.invokeAndWait(() -> canUndo[0] = facade.canUndoSelection());
+                if (canUndo[0]) {
+                    Thread.sleep(10);
+                }
+            }
+            assertFalse(canUndo[0]);
             peer.send(new LobbyState("ABC123", host, LobbyState.Phase.RUNNING, members));
             assertEquals(LobbyState.Phase.RUNNING, states.poll(5, TimeUnit.SECONDS).phase());
             SwingUtilities.invokeAndWait(() ->
