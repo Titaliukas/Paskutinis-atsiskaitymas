@@ -4,15 +4,21 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.SelectCharacter;
 import lt.ktu.paskutinisatsiskaitymas.protocol.StatAllocation;
 import java.util.Objects;
 
-/** Command receiver for the local character choice before confirming a build. */
+/** Memento originator for the local character choice before confirming a build. */
 final class CharacterSelection {
     private String selectedCharacter = SelectCharacter.DEFAULT_CHARACTER;
     private StatAllocation stats = StatAllocation.DEFAULT;
 
-    record State(String character, StatAllocation stats) {
-        State {
-            validateCharacter(character);
-            validateStats(stats);
+    /** Wide Memento interface: private, so no class except this originator can read the saved state. */
+    private static final class Snapshot implements SelectionMemento {
+        private final CharacterSelection owner;
+        private final String character;
+        private final StatAllocation stats;
+
+        private Snapshot(CharacterSelection owner, String character, StatAllocation stats) {
+            this.owner = owner;
+            this.character = character;
+            this.stats = stats;
         }
     }
 
@@ -30,14 +36,17 @@ final class CharacterSelection {
         return stats;
     }
 
-    State snapshot() {
-        return new State(selectedCharacter, stats);
+    SelectionMemento save() {
+        return new Snapshot(this, selectedCharacter, stats);
     }
 
-    void restore(State state) {
-        Objects.requireNonNull(state, "state");
-        selectedCharacter = state.character();
-        stats = state.stats();
+    void restore(SelectionMemento memento) {
+        Objects.requireNonNull(memento, "memento");
+        if (!(memento instanceof Snapshot snapshot) || snapshot.owner != this) {
+            throw new IllegalArgumentException("Memento was not created by this selection");
+        }
+        selectedCharacter = snapshot.character;
+        stats = snapshot.stats;
     }
 
     void changeStat(SelectableStat stat, int value) {

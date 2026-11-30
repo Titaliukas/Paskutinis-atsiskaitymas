@@ -225,9 +225,9 @@ docker compose down
 
 ## Facade demonstration without a game window
 
-`GameClientFacade` coordinates three private subsystems: `CharacterSelection`, `CommandHistory`, and
+`GameClientFacade` coordinates three private subsystems: `CharacterSelection`, `SelectionHistory`, and
 `ClientConnection`. Its two clients are `ConnectionWindow` and `GameClientFacadeDemo`; each owns an independent
-facade. The facade executes the existing selection commands, sends the current build on confirmation, and delegates
+facade. The facade saves selection mementos for undo, sends the current build on confirmation, and delegates
 input and observer registration to the connection. The window retains rendering and input-device/SDL lifecycle.
 
 After `./mvnw -B -ntp clean verify` with Java 25, start the server in one terminal:
@@ -251,11 +251,11 @@ client JAR's main class remains `GameClientMain`.
 
 ## Controls
 
-Character selection uses the Command pattern in `game-client`: `CharacterSelection` is the receiver,
-`SelectCharacterCommand` and `ChangeStatCommand` implement `UndoableCommand.execute()` and `undo()`, and
-`CommandHistory` is the invoker that stores executed commands in a stack. Commands capture an immutable snapshot
-of the previous character and stats. `GameClientFacade` creates commands only for actual changes; restoring
-cards and sliders during undo does not create another command. See the [UML and build flow](docs/character-selection.md).
+Character selection uses the Memento pattern in `game-client`: `CharacterSelection` is the originator,
+`SelectionMemento` is the opaque memento interface, and `SelectionHistory` is the caretaker that stores mementos in
+a stack. The saved character and stats live in the private nested `CharacterSelection.Snapshot`, so only the
+originator can read or restore them. `GameClientFacade` saves mementos only for actual changes; restoring
+cards and sliders during undo does not save another memento. See the [UML and build flow](docs/character-selection.md).
 The picker stays visible but disabled while connecting, switches to the waiting room after admission, and shows
 the arena after the host starts. Leaving, host departure, or a connection error returns to the picker.
 The selected character and stat allocation are sent in `SELECT_CHARACTER` after joining a room. The server validates the build,
