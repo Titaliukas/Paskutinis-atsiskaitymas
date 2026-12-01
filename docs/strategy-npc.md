@@ -299,7 +299,7 @@ images fall back to PATROL, then a green primitive body. These are four static p
 
 An accepted attempt, including a shield block, increments `NPCSnapshot.attackAttemptSequence`. The first snapshot
 initializes it without replay; later increases (even if intermediate values were skipped) latch ATTACK artwork for
-180 ms. This survives ATTACK→FLEE inside one 60 Hz tick while snapshots arrive at 20 Hz. The authoritative label
+180 ms. This survives ATTACK→FLEE inside one 60 Hz tick while snapshots arrive at 30 Hz. The authoritative label
 and simulation transition do not wait. `NPCPresentation` is EDT-confined; the existing notification/repaint timer
 also expires latches and stops when idle/disconnected/removed. No client damage or AI selection occurs.
 

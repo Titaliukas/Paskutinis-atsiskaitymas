@@ -49,7 +49,7 @@ complete INPUT state ──WebSocket──> MessageRouter → LobbyMediator
                                   GameSession
                                         │ players, items, NPC decisions/physics, damage
                                         ▼
-                     SnapshotMapper → WORLD_SNAPSHOT at 20 Hz
+                     SnapshotMapper → WORLD_SNAPSHOT at 30 Hz
                                         │
                              Lobby-scoped WebSocket delivery
                                         ▼
@@ -150,7 +150,7 @@ are historical rather than a fixed project total.
 ## World and collision model
 
 World origin `(0,0)` is the arena's top-left. X increases rightward and Y downward. Both arenas are 960×540;
-players are 42×64; simulation runs at 60 Hz and snapshots at 20 Hz. Shared movement constants remain 260 units/s,
+players are 42×64; simulation runs at 60 Hz and snapshots at 30 Hz. Shared movement constants remain 260 units/s,
 600 units/s upward jump speed and 1500 units/s² gravity. Geometry and four spawns belong to the selected
 `Arena`, built by `ArenaDirector` with `CombatArenaBuilder` or `TrainingArenaBuilder`. The old prototype constants
 remain for regression fixtures only; gameplay spawning no longer uses global `GROUND_Y`/`spawnX`.
@@ -343,9 +343,23 @@ non-root Java 25 runtime. Compose uses project `paskutinis-atsiskaitymas`, servi
 `paskutinis-atsiskaitymas-server:local`, and host `SERVER_PORT` mapped to container port 8080. Each lobby passes its selected arena
 to `GameRuntime`, which creates the `GameSession` on the owner thread.
 
+## Network latency and snapshot interpolation
+
+The server disables Nagle's algorithm (`setTcpNoDelay(true)`), so a snapshot frame is not held back until the
+client's delayed ACK. This held-back frame does not appear on localhost but adds 100–700 ms spikes over the
+Internet. `GameRuntime.SNAPSHOT_RATE` is 30, so every second 60 Hz tick is broadcast.
+
+`SnapshotInterpolator` is presentation-only and EDT-confined. When a newer snapshot arrives, `GamePanel` draws
+player, NPC, attack, projectile and platform positions easing from what was on screen to the new snapshot over the
+measured arrival gap (at most 100 ms), repainting about every 16 ms. All other fields come from the newest
+snapshot, and particle, NPC and match presentation still read the authoritative snapshot. Bursts (gap under 5 ms),
+stalls (over 250 ms), repeated ticks and jumps over 150 units (respawns, side-passage wraps) show the newest
+snapshot at once. There is no client-side prediction: the local player's movement still appears after a server
+round trip, and the client copies no physics constants.
+
 ## Extension points
 
-Future slices can add more platform geometry to `Arena`, new application commands, versioned snapshot fields,
-and client interpolation without changing transport ownership. Existing Singleton, ItemFactory, Observer, platform Prototype and Template Method, Strategy, Adapter, Abstract Factory, Decorator and
+Future slices can add more platform geometry to `Arena`, new application commands and versioned snapshot fields
+without changing transport ownership. Existing Singleton, ItemFactory, Observer, platform Prototype and Template Method, Strategy, Adapter, Abstract Factory, Decorator and
 Memento and Facade behavior remain intact. Player combat, projectiles and respawn are already implemented. Scoring,
 persistence, authentication and runtime arena switching remain future work.

@@ -24,7 +24,7 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.GameEventMessage;
 /** Owns the one simulation thread, command queue, match, and snapshot cadence. */
 final class GameRuntime implements AutoCloseable {
     static final int COMMAND_QUEUE_CAPACITY = 512;
-    static final int SNAPSHOT_RATE = 20;
+    static final int SNAPSHOT_RATE = 30;
     private static final System.Logger LOG = System.getLogger(GameRuntime.class.getName());
     private final BoundedCommandQueue<GameCommand> commands =
             new BoundedCommandQueue<>(COMMAND_QUEUE_CAPACITY);

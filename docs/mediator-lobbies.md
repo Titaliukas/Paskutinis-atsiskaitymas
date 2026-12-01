@@ -83,7 +83,7 @@ A shared mediator monitor orders admission, start, departure, and broadcast deci
 in WebSocket callbacks. Game initialization also occurs on the runtime's owner thread. Cleanup runs on a separate
 worker outside the mediator monitor, avoiding joins against a loop that may be publishing. Server shutdown closes
 all lobbies and waits for cleanup completion. Each runtime retains the existing bounded 512-command queue,
-128-command tick budget, 60 Hz simulation, and 20 Hz snapshots.
+128-command tick budget, 60 Hz simulation, and 30 Hz snapshots.
 
 Admission errors include `LOBBY_NOT_FOUND`, `LOBBY_FULL`, `LOBBY_STARTED`, and `ALREADY_CONNECTED`.
 Unauthorized start returns `HOST_REQUIRED`, and an unfinished roster returns `CHARACTERS_PENDING`.

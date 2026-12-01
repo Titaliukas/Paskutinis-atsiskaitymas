@@ -68,7 +68,7 @@ cooldown. Existing posture/respawn counters detect transitions even if the owner
 identical coordinates. Departure removes the ability. Foreign-session character objects are rejected.
 `MatchController` applies every player's posture before consuming attack edges. Session ticks update abilities
 before projectile flight, remove neutralized projectiles safely, and clean dead NPCs after traversal. The existing
-60 Hz simulation, 20 Hz snapshots, lobby Mediator, and queued WebSocket commands remain intact.
+60 Hz simulation, 30 Hz snapshots, lobby Mediator, and queued WebSocket commands remain intact.
 
 ## Input and authoritative presentation
 
@@ -80,8 +80,8 @@ support clears prone. Existing input/reset/controller mappings and admission rul
 `ExaminatorState`, `ExaminatorSnapshot` and `ExaminatorShotSnapshot` carry detached data: owner, phase, position,
 remaining times, per-owner simulation time, emitter/aim point, monotonic shot sequence, and bounded recorded shot
 feedback. Every individual shot has its own sequence; feedback contains its pre-hit origin/endpoint and remaining
-0.2 s lifetime, even after a killed NPC or intercepted projectile disappears. At the normal 20 Hz cadence a shot
-spans four snapshot intervals. Phase-boundary overshoot ages the feedback correctly; a large update can consume
+0.2 s lifetime, even after a killed NPC or intercepted projectile disappears. At the normal 30 Hz cadence a shot
+spans six snapshot intervals. Phase-boundary overshoot ages the feedback correctly; a large update can consume
 older shots' entire windows, which are then intentionally absent. No unbounded event history is transmitted.
 Strict JSON validation checks all fields, phases, finite numbers, timings, feedback bounds/order, and the 30 s
 cooldown. Deploy matching client/server builds; this changes the wire shape. Full production snapshots still fit

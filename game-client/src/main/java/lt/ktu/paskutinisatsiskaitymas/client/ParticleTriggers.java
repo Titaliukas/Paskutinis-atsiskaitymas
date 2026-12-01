@@ -16,7 +16,7 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
 
 /**
  * Derives particle bursts from the difference between two consecutive authoritative snapshots. The server sends
- * snapshots at 20 Hz, so a projectile can travel tens of units, or live and die entirely, between two of them;
+ * snapshots at 30 Hz, so a projectile can travel tens of units, or live and die entirely, between two of them;
  * triggers therefore key on durable state changes (health, items, flags) rather than on short-lived objects.
  */
 final class ParticleTriggers {

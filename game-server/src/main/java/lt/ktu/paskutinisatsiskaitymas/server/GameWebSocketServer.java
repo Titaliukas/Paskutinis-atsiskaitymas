@@ -29,6 +29,8 @@ public final class GameWebSocketServer extends WebSocketServer implements AutoCl
         mediator = new ServerLobbyMediator();
         router = new MessageRouter(mediator);
         setConnectionLostTimeout(30);
+        // Send snapshots immediately: Nagle's algorithm would hold small frames until the client's delayed ACK.
+        setTcpNoDelay(true);
     }
 
     public void awaitStarted(Duration timeout) throws Exception {

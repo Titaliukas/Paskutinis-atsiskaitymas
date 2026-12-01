@@ -449,7 +449,7 @@ The `/game` endpoint accepts JSON text messages with explicit stable types:
 - `INPUT`: sends a monotonically sequenced complete left/right/jump/ranged/melee/examinator/prone state, never position or velocity.
 - `WORLD_SNAPSHOT`: broadcasts validated `arenaType` (`combat` or `training`), arena/platform geometry, players (including health, character choice, stress and `slowed`/`prone`), items,
   NPC geometry/activity/facing/attack sequences and `stunned`, player `attacks`, and NPC `projectiles`
-  at 20 Hz. Each NPC projectile
+  at 30 Hz. Each NPC projectile
   carries its UUID, source NPC ID, explicit `projectileType` (`BOOK` or `DIPLOMA`), center, radius,
   velocity and `returning` flag. Client and server must use this same snapshot format; older snapshots
   missing these fields are rejected.

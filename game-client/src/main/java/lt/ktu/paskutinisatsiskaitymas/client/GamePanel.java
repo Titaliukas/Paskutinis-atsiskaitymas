@@ -55,8 +55,11 @@ final class GamePanel extends JPanel {
     private long lastParticleNanos;
     /** Composite root: the panel draws the whole HUD tree through this single element. */
     private final HudElement hud = Hud.create();
-    // Reuse the existing UI timer for notification expiry and the short presentation-only attack latch.
-    private final javax.swing.Timer notificationTimer = new javax.swing.Timer(30, event -> refreshPresentation());
+    /** Eases drawn positions between authoritative snapshots; logic below still reads {@link #snapshot}. */
+    private final SnapshotInterpolator interpolator = new SnapshotInterpolator();
+    // Reuse the existing UI timer for notification expiry, the presentation-only attack latch and ~60 FPS
+    // snapshot interpolation.
+    private final javax.swing.Timer notificationTimer = new javax.swing.Timer(16, event -> refreshPresentation());
 
     private void refreshPresentation() {
         long now = System.nanoTime();
@@ -67,7 +70,8 @@ final class GamePanel extends JPanel {
         advanceParticles(now);
         matchPresentation.advance(now);
         if (!notificationActive && !npcPresentation.hasActiveLatch() && !particles.isActive()
-                && !examinatorPresentation.isActive() && matchPresentation.banner() == null) {
+                && !examinatorPresentation.isActive() && matchPresentation.banner() == null
+                && !interpolator.animating(now)) {
             notificationTimer.stop();
         }
         repaint();
@@ -135,11 +139,12 @@ final class GamePanel extends JPanel {
         particleTriggers.process(snapshot, value, now);
         advanceParticles(now);
         snapshot = value;
+        interpolator.accept(value, now);
         npcPresentation.update(value.npcs());
         examinatorPresentation.update(value.examinators());
         matchPresentation.accept(value.match(), now);
         if (npcPresentation.hasActiveLatch() || particles.isActive() || examinatorPresentation.isActive()
-                || matchPresentation.banner() != null) {
+                || matchPresentation.banner() != null || interpolator.animating(now)) {
             notificationTimer.start();
         }
         repaint();
@@ -153,6 +158,7 @@ final class GamePanel extends JPanel {
                     Map.of(ParticleStats.PARTICLE_CAP, String.valueOf(ParticleSystem.DEFAULT_MAX_PARTICLES))));
         }
         snapshot = null;
+        interpolator.clear();
         matchPresentation.clear();
         npcPresentation.clear();
         examinatorPresentation.clear();
@@ -169,24 +175,25 @@ final class GamePanel extends JPanel {
     @Override
     protected void paintComponent(Graphics graphics) {
         long frameStart = System.nanoTime();
+        WorldSnapshot view = interpolator.sample(frameStart);
         super.paintComponent(graphics);
         Graphics2D g = (Graphics2D) graphics.create();
         try {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            if (snapshot == null) {
+            if (view == null) {
                 drawCentered(g, "Waiting for arena\u2026", getWidth(), getHeight());
                 return;
             }
-            double scale = Math.min(getWidth() / snapshot.arena().width(),
-                    getHeight() / snapshot.arena().height());
-            double arenaWidth = snapshot.arena().width() * scale;
-            double arenaHeight = snapshot.arena().height() * scale;
+            double scale = Math.min(getWidth() / view.arena().width(),
+                    getHeight() / view.arena().height());
+            double arenaWidth = view.arena().width() * scale;
+            double arenaHeight = view.arena().height() * scale;
             double offsetX = (getWidth() - arenaWidth) / 2.0;
             double offsetY = (getHeight() - arenaHeight) / 2.0;
 
             g.setColor(SKY);
             g.fill(new Rectangle2D.Double(offsetX, offsetY, arenaWidth, arenaHeight));
-            Image background = assets.arenaBackground(snapshot.arena().arenaType());
+            Image background = assets.arenaBackground(view.arena().arenaType());
             if (background != null) {
                 g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
                 AffineTransform transform = AffineTransform.getTranslateInstance(offsetX, offsetY);
@@ -196,7 +203,7 @@ final class GamePanel extends JPanel {
             if (background == null) {
                 g.setColor(PLATFORM);
                 g.setStroke(new BasicStroke(1));
-                snapshot.arena().platforms().forEach(platform -> {
+                view.arena().platforms().forEach(platform -> {
                     Rectangle2D bounds = new Rectangle2D.Double(offsetX + platform.x() * scale,
                             offsetY + platform.y() * scale, platform.width() * scale, platform.height() * scale);
                     g.fill(bounds);
@@ -206,24 +213,24 @@ final class GamePanel extends JPanel {
             try {
                 world.translate(offsetX, offsetY);
                 world.scale(scale, scale);
-                ArenaGeometryRenderer.draw(world, snapshot.arena(), debugGeometry);
+                ArenaGeometryRenderer.draw(world, view.arena(), debugGeometry);
                 drawSpawnMarkers(world);
             } finally {
                 world.dispose();
             }
-            for (PlayerSnapshot player : snapshot.players()) {
+            for (PlayerSnapshot player : view.players()) {
                 drawPlayer(g, player, scale, offsetX, offsetY);
             }
-            for (NPCSnapshot npc : snapshot.npcs()) {
+            for (NPCSnapshot npc : view.npcs()) {
                 drawNPC(g, npc, scale, offsetX, offsetY);
             }
-            for (ItemSnapshot item : snapshot.items()) {
+            for (ItemSnapshot item : view.items()) {
                 drawItem(g, item, scale, offsetX, offsetY);
             }
-            for (AttackSnapshot attack : snapshot.attacks()) {
+            for (AttackSnapshot attack : view.attacks()) {
                 drawAttack(g, attack, scale, offsetX, offsetY);
             }
-            for (ProjectileSnapshot projectile : snapshot.projectiles()) {
+            for (ProjectileSnapshot projectile : view.projectiles()) {
                 drawProjectile(g, projectile, scale, offsetX, offsetY);
             }
             Graphics2D effects = (Graphics2D) g.create();
@@ -231,7 +238,7 @@ final class GamePanel extends JPanel {
                 effects.translate(offsetX, offsetY);
                 effects.scale(scale, scale);
                 Rectangle2D arenaBounds = new Rectangle2D.Double(0, 0,
-                        snapshot.arena().width(), snapshot.arena().height());
+                        view.arena().width(), view.arena().height());
                 Graphics2D ability = (Graphics2D) effects.create();
                 try {
                     ability.clip(arenaBounds);
@@ -243,8 +250,8 @@ final class GamePanel extends JPanel {
             } finally {
                 effects.dispose();
             }
-            String message = snapshot.match().phase() == Phase.FINISHED ? null : notification;
-            hud.draw(g, new HudContext(getWidth(), getHeight(), snapshot, localPlayerId, message, assets,
+            String message = view.match().phase() == Phase.FINISHED ? null : notification;
+            hud.draw(g, new HudContext(getWidth(), getHeight(), view, localPlayerId, message, assets,
                     matchPresentation.banner()));
         } finally {
             g.dispose();
