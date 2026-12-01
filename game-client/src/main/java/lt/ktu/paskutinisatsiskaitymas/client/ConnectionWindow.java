@@ -5,23 +5,26 @@ import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
-import javax.swing.JButton;
-import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
+import javax.swing.JLayeredPane;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleResult;
@@ -31,38 +34,41 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyList;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ErrorMessage;
 import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
 
-/** EDT-only connection form surrounding a stable Java2D game surface. */
+/** EDT-only window: top bar, one screen per connection phase, and a settings layer on the glass pane. */
 final class ConnectionWindow extends JFrame {
-    private final JTextField address;
-    private final JTextField nickname;
     private final CharacterSelectionPanel characterPicker = new CharacterSelectionPanel();
     private final GameClientFacade facade = new GameClientFacade();
-    private final JButton undoSelection = new JButton("Undo change");
-    private final JButton confirm = new JButton("Confirm character");
-    private final JButton connect = new JButton("Connect");
-    private final JButton disconnect = new JButton("Disconnect");
-    private final JButton leave = new JButton("Leave room");
+    private final PixelButton undoSelection = new PixelButton("Undo change", PixelButton.Variant.SECONDARY);
+    private final PixelButton confirm = new PixelButton("Confirm character", PixelButton.Variant.ACCENT);
+    private final PixelButton disconnect = new PixelButton("Disconnect", PixelButton.Variant.SECONDARY);
+    private final PixelButton settingsButton = new PixelButton("Settings", PixelButton.Variant.SECONDARY);
     private final JLabel status = new JLabel("Disconnected");
     private final RoomHeader roomHeader = new RoomHeader(status::setText);
+    private final BrandMark brand = new BrandMark();
     private final RoomBrowserPanel rooms;
     private final LobbyPanel lobbyPanel = new LobbyPanel(facade::startGame);
+    private final ConnectionScreen connectionScreen;
+    private final SettingsOverlay settings;
     private UUID localPlayerId;
     private ConnectionStatus.State phase = ConnectionStatus.State.DISCONNECTED;
     private boolean busy;
     private final GamePanel gamePanel = new GamePanel(ParticleStatsSink.consoleAndCsv());
     private final TrainingConsolePanel trainingConsole = new TrainingConsolePanel(facade::sendConsoleCommand,
             this::closeTrainingConsole);
-    private final JButton consoleButton = new JButton("/ Console");
+    private final PixelButton consoleButton = new PixelButton("/ Console", PixelButton.Variant.SECONDARY);
     private final CardLayout screenLayout = new CardLayout();
     private final JPanel screens = new JPanel(screenLayout);
+    private final GlowBackdrop backdrop = new GlowBackdrop(new BorderLayout(8, 12));
     private final GameWindowSizing gameWindowSizing = new GameWindowSizing();
-    private final JComboBox<InputDevice> inputDevice = new JComboBox<>();
     /** Shared SDL controller access, or null when the native library could not be loaded. */
     private final ControllerManager controllers = createControllerManager();
     private InputSource input;
+    private InputDevice currentDevice = InputDevice.KEYBOARD;
+    private boolean fullscreen;
+    private Rectangle windowedBounds;
 
     ConnectionWindow(String initialAddress, String initialNickname) {
-        super("Paskutinis atsiskaitymas — Connection");
+        super("Paskutinis atsiskaitymas");
         setIconImage(AssetManager.getInstance().getImage("PATASIJUS"));
         facade.addObserver(new ClientEvents() {
             @Override
@@ -116,53 +122,54 @@ final class ConnectionWindow extends JFrame {
         });
         input = InputDevice.KEYBOARD.create(gamePanel, controllers);
         input.setListener(this::sendGameplayInput);
+        List<InputDevice> devices = new ArrayList<>();
         for (InputDevice device : InputDevice.values()) {
             if (!device.gamepad() || controllers != null) {
-                inputDevice.addItem(device);
+                devices.add(device);
             }
         }
-        inputDevice.setToolTipText(controllers != null ? InputDevice.KEYBOARD.controlsHint()
-                : "Controller support is unavailable on this system; the keyboard still works");
-        inputDevice.addActionListener(event -> switchInput((InputDevice) inputDevice.getSelectedItem()));
+        settings = new SettingsOverlay(initialNickname, devices, () -> closeSettings(true),
+                () -> closeSettings(false), this::leaveFromSettings);
+        // A layered-pane layer (not the glass pane) keeps combo popups above the overlay and clickable.
+        getLayeredPane().add(settings, JLayeredPane.MODAL_LAYER);
+        getLayeredPane().addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                settings.setBounds(0, 0, getLayeredPane().getWidth(), getLayeredPane().getHeight());
+            }
+        });
         facade.addObserver(new NotificationObserver(gamePanel));
-        address = new JTextField(initialAddress, 28);
-        nickname = new JTextField(initialNickname, 28);
+        connectionScreen = new ConnectionScreen(initialAddress, this::connectToServer);
         rooms = new RoomBrowserPanel(
-                arena -> roomAction(() -> facade.createLobby(nickname.getText(), arena)),
-                code -> roomAction(() -> facade.joinLobby(nickname.getText(), code)), facade::requestLobbyPage);
-        JPanel fields = new JPanel(new GridLayout(3, 2, 8, 6));
-        fields.add(new JLabel("Server address"));
-        fields.add(address);
-        fields.add(new JLabel("Player nickname"));
-        fields.add(nickname);
-        fields.add(new JLabel("Input"));
-        fields.add(inputDevice);
+                arena -> roomAction(() -> facade.createLobby(settings.nickname(), arena)),
+                code -> roomAction(() -> facade.joinLobby(settings.nickname(), code)), facade::requestLobbyPage);
+
+        JPanel topBar = new JPanel(new BorderLayout(8, 0));
+        topBar.setOpaque(false);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        buttons.add(connect);
-        buttons.add(disconnect);
+        buttons.setOpaque(false);
         consoleButton.setVisible(false);
         consoleButton.addActionListener(event -> openTrainingConsole());
         buttons.add(consoleButton);
-        buttons.add(leave);
-        JPanel form = new JPanel(new BorderLayout(8, 4));
-        form.add(fields, BorderLayout.CENTER);
-        form.add(buttons, BorderLayout.SOUTH);
-        JPanel content = new JPanel(new BorderLayout(8, 12));
-        content.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
-        JPanel header = new JPanel(new BorderLayout());
-        header.add(form, BorderLayout.NORTH);
-        header.add(roomHeader, BorderLayout.SOUTH);
+        buttons.add(disconnect);
+        buttons.add(settingsButton);
+        topBar.add(brand, BorderLayout.WEST);
+        JPanel headerSlot = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        headerSlot.setOpaque(false);
+        headerSlot.add(roomHeader);
+        topBar.add(headerSlot, BorderLayout.CENTER);
+        topBar.add(buttons, BorderLayout.EAST);
         roomHeader.setVisible(false);
-        content.add(header, BorderLayout.NORTH);
 
-        JPanel connectionScreen = new JPanel(new BorderLayout());
-        JLabel connectionHint = new JLabel("Connect to a server to browse available rooms.", JLabel.CENTER);
-        connectionScreen.add(connectionHint, BorderLayout.CENTER);
+        JPanel content = backdrop;
+        content.setBorder(BorderFactory.createEmptyBorder(16, 16, 12, 16));
+        content.add(topBar, BorderLayout.NORTH);
+
         screens.add(connectionScreen, "connection");
         screens.add(rooms, "rooms");
         JPanel selectionScreen = new JPanel(new BorderLayout());
         selectionScreen.add(characterPicker, BorderLayout.CENTER);
-        JPanel selectionActions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JPanel selectionActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
         selectionActions.add(undoSelection);
         selectionActions.add(confirm);
         selectionScreen.add(selectionActions, BorderLayout.SOUTH);
@@ -178,10 +185,14 @@ final class ConnectionWindow extends JFrame {
         });
         screens.add(gamePanel, "game");
         screens.add(lobbyPanel, "lobby");
+        screens.setOpaque(false);
         content.add(screens, BorderLayout.CENTER);
         status.putClientProperty("html.disable", Boolean.TRUE);
+        status.setForeground(KtuTheme.PERIWINKLE);
+        status.setFont(KtuTheme.body(24f));
         content.add(status, BorderLayout.SOUTH);
         setContentPane(content);
+        installWindowShortcuts();
         updateControls();
         characterPicker.setSelectedCharacter(facade.selectedCharacter());
         undoSelection.setEnabled(false);
@@ -201,11 +212,10 @@ final class ConnectionWindow extends JFrame {
             characterPicker.setStats(facade.stats());
             updateUndoSelection();
         });
-        connect.addActionListener(event ->
-                roomAction(() -> facade.connect(URI.create(address.getText().trim()), rooms.pageRequest(null))));
         confirm.addActionListener(event -> roomAction(facade::confirmCharacter));
         disconnect.addActionListener(event -> facade.disconnect());
-        leave.addActionListener(event -> facade.leaveLobby());
+        settingsButton.setToolTipText("Esc");
+        settingsButton.addActionListener(event -> openSettings());
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent event) {
@@ -221,6 +231,36 @@ final class ConnectionWindow extends JFrame {
         pack();
         setMinimumSize(new Dimension(720, 500));
         setLocationByPlatform(true);
+    }
+
+    /** Esc opens or closes settings (or the training console); F11 toggles fullscreen. */
+    private void installWindowShortcuts() {
+        var inputMap = getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        var actionMap = getRootPane().getActionMap();
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "toggleSettings");
+        actionMap.put("toggleSettings", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                if (settings.isOpen()) {
+                    closeSettings(false);
+                } else if (trainingConsole.isVisible()) {
+                    closeTrainingConsole();
+                } else {
+                    openSettings();
+                }
+            }
+        });
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0), "toggleFullscreen");
+        actionMap.put("toggleFullscreen", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                setFullscreen(!fullscreen);
+            }
+        });
+    }
+
+    private void connectToServer() {
+        roomAction(() -> facade.connect(URI.create(connectionScreen.address().trim()), rooms.pageRequest(null)));
     }
 
     private void roomAction(Runnable action) {
@@ -249,10 +289,12 @@ final class ConnectionWindow extends JFrame {
             case CONNECTED -> {
                 screenLayout.show(screens, "game");
                 roomHeader.setVisible(false);
-                if (gameWindowSizing.onStatus(phase)) {
+                if (!fullscreen && gameWindowSizing.onStatus(phase)) {
                     sizeForGame();
                 }
-                gamePanel.requestFocusInWindow();
+                if (!settings.isOpen()) {
+                    gamePanel.requestFocusInWindow();
+                }
             }
             case DISCONNECTED, ERROR, CONNECTING -> {
                 localPlayerId = null;
@@ -268,20 +310,85 @@ final class ConnectionWindow extends JFrame {
     private void updateControls() {
         boolean offline = phase == ConnectionStatus.State.DISCONNECTED || phase == ConnectionStatus.State.ERROR;
         boolean choosing = phase == ConnectionStatus.State.SELECTING;
-        boolean inRoom = choosing || phase == ConnectionStatus.State.LOBBY || phase == ConnectionStatus.State.CONNECTED;
-        address.setEnabled(offline);
-        nickname.setEnabled(offline || phase == ConnectionStatus.State.BROWSING && !busy);
-        connect.setVisible(offline);
+        connectionScreen.setOffline(offline);
+        settings.setNicknameEditable(canEditNickname());
         disconnect.setVisible(phase == ConnectionStatus.State.CONNECTING || phase == ConnectionStatus.State.BROWSING);
-        leave.setVisible(inRoom);
-        leave.setEnabled(!busy);
         consoleButton.setEnabled(!busy);
         roomHeader.setVisible(choosing || phase == ConnectionStatus.State.LOBBY);
+        brand.setVisible(!roomHeader.isVisible());
+        backdrop.setGlow(phase == ConnectionStatus.State.BROWSING);
         rooms.setBusy(busy);
         lobbyPanel.setBusy(busy);
         characterPicker.setEnabled(choosing && !busy);
         confirm.setEnabled(choosing && !busy);
         updateUndoSelection();
+    }
+
+    private boolean canEditNickname() {
+        boolean offline = phase == ConnectionStatus.State.DISCONNECTED || phase == ConnectionStatus.State.ERROR;
+        return offline || phase == ConnectionStatus.State.BROWSING && !busy;
+    }
+
+    private boolean inRoom() {
+        return phase == ConnectionStatus.State.SELECTING || phase == ConnectionStatus.State.LOBBY
+                || phase == ConnectionStatus.State.CONNECTED;
+    }
+
+    private void openSettings() {
+        if (settings.isOpen()) {
+            return;
+        }
+        // Stop the character and release held keys, as the training console does.
+        input.reset();
+        settings.setBounds(0, 0, getLayeredPane().getWidth(), getLayeredPane().getHeight());
+        settings.open(fullscreen, currentDevice, canEditNickname(), inRoom(), !busy);
+    }
+
+    private void closeSettings(boolean save) {
+        if (save) {
+            InputDevice selected = settings.selectedDevice();
+            if (selected != null && selected != currentDevice) {
+                switchInput(selected);
+            }
+            setFullscreen(settings.fullscreenSelected());
+        }
+        settings.close();
+        restoreFocus();
+    }
+
+    private void leaveFromSettings() {
+        settings.close();
+        facade.leaveLobby();
+    }
+
+    private void restoreFocus() {
+        if (trainingConsole.isVisible()) {
+            trainingConsole.focusCommand();
+        } else if (phase == ConnectionStatus.State.CONNECTED) {
+            gamePanel.requestFocusInWindow();
+        }
+    }
+
+    /** Borderless fullscreen on the current monitor. A visible frame cannot change decoration, so it is re-shown. */
+    private void setFullscreen(boolean value) {
+        if (value == fullscreen) {
+            return;
+        }
+        Rectangle target;
+        if (value) {
+            windowedBounds = getBounds();
+            target = getGraphicsConfiguration().getBounds();
+        } else {
+            target = windowedBounds;
+        }
+        input.reset();
+        fullscreen = value;
+        dispose();
+        setUndecorated(value);
+        setBounds(target);
+        setVisible(true);
+        settings.showFullscreen(value);
+        restoreFocus();
     }
 
     private void sizeForGame() {
@@ -309,7 +416,7 @@ final class ConnectionWindow extends JFrame {
     }
 
     private void openTrainingConsole() {
-        if (phase != ConnectionStatus.State.CONNECTED || !consoleButton.isVisible() || busy) {
+        if (phase != ConnectionStatus.State.CONNECTED || !consoleButton.isVisible() || busy || settings.isOpen()) {
             return;
         }
         if (!trainingConsole.isVisible()) {
@@ -338,7 +445,7 @@ final class ConnectionWindow extends JFrame {
     }
 
     private void sendGameplayInput(PlayerInput state) {
-        if (!trainingConsole.isVisible()) {
+        if (!trainingConsole.isVisible() && !settings.isOpen()) {
             facade.sendInput(state);
         }
     }
@@ -347,16 +454,11 @@ final class ConnectionWindow extends JFrame {
     private void switchInput(InputDevice device) {
         input.reset(); // release anything held on the old device so the character does not keep moving
         input.close();
+        currentDevice = device;
         input = device.create(gamePanel, controllers);
         input.setListener(this::sendGameplayInput);
-        inputDevice.setToolTipText(device.controlsHint());
         status.putClientProperty("html.disable", Boolean.TRUE);
         status.setText(device.controlsHint());
-        if (trainingConsole.isVisible()) {
-            trainingConsole.focusCommand();
-        } else {
-            gamePanel.requestFocusInWindow();
-        }
     }
 
     /** Loads SDL for controllers; returns null if the native library is unavailable so the keyboard still works. */

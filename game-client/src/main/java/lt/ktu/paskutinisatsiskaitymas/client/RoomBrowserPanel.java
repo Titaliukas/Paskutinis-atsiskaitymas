@@ -1,8 +1,8 @@
 package lt.ktu.paskutinisatsiskaitymas.client;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.FlowLayout;
-import java.awt.Font;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -29,9 +29,9 @@ final class RoomBrowserPanel extends JPanel {
     private static final int MAX_REVEAL_TICKS = 10;
     private final RoomTable model = new RoomTable();
     private final JTable table = new JTable(model);
-    private final JButton joinSelected = new JButton("Join selected");
-    private final JButton joinByCode = new JButton("Join by code");
-    private final JButton create = new JButton("Create room");
+    private final JButton joinSelected = new PixelButton("Join selected", PixelButton.Variant.PRIMARY);
+    private final JButton joinByCode = new PixelButton("Join by code", PixelButton.Variant.SECONDARY);
+    private final JButton create = new PixelButton("Create room", PixelButton.Variant.ACCENT);
     private final JComboBox<ArenaChoice> creationArena = new JComboBox<>(new ArenaChoice[]{
             new ArenaChoice(ArenaId.COMBAT), new ArenaChoice(ArenaId.TRAINING)
     });
@@ -40,9 +40,9 @@ final class RoomBrowserPanel extends JPanel {
     });
     private final JComboBox<String> slotsFilter = new JComboBox<>(
             new String[]{"Any", "1 free slot", "2 free slots", "3 free slots"});
-    private final JButton refresh = new JButton("Refresh");
-    private final JButton previous = new JButton("Previous");
-    private final JButton next = new JButton("Next");
+    private final JButton refresh = new PixelButton("Refresh", PixelButton.Variant.SECONDARY);
+    private final JButton previous = new PixelButton("Previous", PixelButton.Variant.SECONDARY);
+    private final JButton next = new PixelButton("Next", PixelButton.Variant.SECONDARY);
     private final JTextField code = new JTextField(8);
     private final JLabel pageInfo = new JLabel();
     private final List<String> cursors = new ArrayList<>();
@@ -58,13 +58,21 @@ final class RoomBrowserPanel extends JPanel {
     RoomBrowserPanel(Consumer<ArenaId> createRoom, Consumer<String> joinRoom, Consumer<ListLobbies> loadPage,
             IntFunction<Timer> timerFactory) {
         super(new BorderLayout(10, 12));
+        // Transparent so the window's corner glows show around the table.
+        setOpaque(false);
         this.timerFactory = timerFactory;
         setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
+        for (JComboBox<?> box : List.of(creationArena, arenaFilter, slotsFilter)) {
+            box.setUI(new PixelComboBoxUI());
+        }
         JPanel header = new JPanel(new BorderLayout());
+        header.setOpaque(false);
         JLabel title = new JLabel("Available rooms");
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 22f));
+        title.setFont(KtuTheme.heading(24f));
+        title.setForeground(Color.WHITE);
         header.add(title, BorderLayout.NORTH);
         JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        filters.setOpaque(false);
         JLabel arenaFilterLabel = new JLabel("Arena filter");
         arenaFilterLabel.setLabelFor(arenaFilter);
         filters.add(arenaFilterLabel);
@@ -81,24 +89,29 @@ final class RoomBrowserPanel extends JPanel {
         table.setDefaultRenderer(Object.class, plainText);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setFillsViewportHeight(true);
-        table.setRowHeight(26);
+        table.setRowHeight(36);
+        table.getTableHeader().setReorderingAllowed(false);
         table.getColumnModel().getColumn(0).setPreferredWidth(250);
         add(new JScrollPane(table), BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new BorderLayout());
+        footer.setOpaque(false);
         JPanel pages = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        pages.setOpaque(false);
         pages.add(previous);
         pages.add(next);
         pages.add(refresh);
         pages.add(pageInfo);
         footer.add(pages, BorderLayout.NORTH);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        actions.setOpaque(false);
         actions.add(new JLabel("Room code"));
         actions.add(code);
         actions.add(joinByCode);
         actions.add(joinSelected);
         footer.add(actions, BorderLayout.CENTER);
         JPanel creation = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        creation.setOpaque(false);
         JLabel arenaLabel = new JLabel("Arena");
         arenaLabel.setLabelFor(creationArena);
         creation.add(arenaLabel);

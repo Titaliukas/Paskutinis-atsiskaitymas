@@ -2,6 +2,7 @@ package lt.ktu.paskutinisatsiskaitymas.client;
 
 import com.studiohartman.jamepad.ControllerManager;
 import java.awt.Component;
+import java.util.List;
 
 /** Input devices offered in the connection form; the single place that picks the matching adapter. */
 enum InputDevice {
@@ -40,6 +41,30 @@ enum InputDevice {
             case PLAYSTATION -> "PlayStation: left stick move, Cross jump, Square ranged, Circle melee, Triangle Examinator, D-pad Down prone";
             case EIGHT_BIT_DO -> "8BitDo: left stick move, bottom face button jump, "
                     + "left face button/right shoulder ranged, right face button/left shoulder melee, top face Examinator, D-pad Down prone";
+        };
+    }
+
+    /** One line of the settings control guide. */
+    record ControlRow(String binding, String action) { }
+
+    /** Binding to action rows for the settings guide. */
+    List<ControlRow> controls() {
+        return switch (this) {
+            case KEYBOARD -> List.of(new ControlRow("A/D, Left/Right", "Move"),
+                    new ControlRow("Space, W, Up", "Jump"), new ControlRow("J", "Ranged attack"),
+                    new ControlRow("K", "Melee attack"), new ControlRow("L", "Examinator"),
+                    new ControlRow("S, Down", "Prone"));
+            case XBOX -> List.of(new ControlRow("Left stick", "Move"), new ControlRow("A", "Jump"),
+                    new ControlRow("X", "Ranged attack"), new ControlRow("B", "Melee attack"),
+                    new ControlRow("Y", "Examinator"), new ControlRow("D-pad Down", "Prone"));
+            case PLAYSTATION -> List.of(new ControlRow("Left stick", "Move"), new ControlRow("Cross", "Jump"),
+                    new ControlRow("Square", "Ranged attack"), new ControlRow("Circle", "Melee attack"),
+                    new ControlRow("Triangle", "Examinator"), new ControlRow("D-pad Down", "Prone"));
+            case EIGHT_BIT_DO -> List.of(new ControlRow("Left stick", "Move"),
+                    new ControlRow("Bottom face", "Jump"),
+                    new ControlRow("Left face, Right shoulder", "Ranged attack"),
+                    new ControlRow("Right face, Left shoulder", "Melee attack"),
+                    new ControlRow("Top face", "Examinator"), new ControlRow("D-pad Down", "Prone"));
         };
     }
 

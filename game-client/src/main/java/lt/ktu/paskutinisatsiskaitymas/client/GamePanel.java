@@ -290,7 +290,7 @@ final class GamePanel extends JPanel {
         }
         CharacterSkin skin = skinFor(player.character());
         CharacterPose.draw(g, skin == null ? null : skin.body(), body, facesRight, player.prone(),
-                HudStyle.PLAYER_COLORS[player.slot()]);
+                CharacterPalette.accent(player.character()));
         body = CharacterPose.bounds(body, player.prone());
 
         g.setColor(Color.WHITE);

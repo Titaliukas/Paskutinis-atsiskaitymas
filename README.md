@@ -33,7 +33,7 @@ game-server ───> game-protocol
 | `game-application` | Commands, retained input, bounded queue, match controller, and fixed-step loop              |
 | `game-protocol`    | Validated transport DTOs and JSON codec; no domain entities                                 |
 | `game-server`      | Lobby mediator, connections, per-lobby slots and runtimes, command translation, and snapshots              |
-| `game-client`      | Connection form, keyboard and controller input, asynchronous networking, Java2D rendering  |
+| `game-client`      | KTU pixel UI, settings overlay, keyboard and controller input, asynchronous networking, Java2D rendering  |
 
 The server and clients are separate programs because the headless server owns authoritative state while every
 player needs an independent desktop UI. They remain in one repository so both processes use the same versioned
@@ -126,7 +126,7 @@ cd /path/to/Paskutinis-atsiskaitymas
 java -jar game-client/target/game-client.jar ws://localhost:8080/game Alice
 ```
 
-On Alice's client, click **Connect** to open **Available rooms**, choose **Combat** or **Training** in the
+On Alice's client, enter the server address on the first screen if it differs and click **Connect** to open **Available rooms**, choose **Combat** or **Training** in the
 **Arena** menu, then click **Create room**. The room list and room header display the arena.
 The host can click **Copy code** beside the room code while choosing or in the waiting room.
 
@@ -262,7 +262,11 @@ The selected character and stat allocation are sent in `SELECT_CHARACTER` after 
 applies it in the game loop, and keeps it across respawns. Temporary boosts and slows still compose with the build.
 All four characters currently share the same health, speed, and jump defaults; attack damage remains character-specific.
 
-Pick the device in the **Input** dropdown of the connection form. It can be changed at any time, also mid-game.
+Press **Esc** (or click **Settings**) to open the settings overlay: **Nickname** (locked while in a room), **Display**
+(**Windowed** or **Fullscreen**, also toggled with **F11**) and **Input**. Below the Input dropdown a guide lists the
+buttons of the selected device. **Save** applies the changes, **Cancel** discards them, and **Leave room** (only shown
+in a room) leaves it. The overlay can be opened at any time, also mid-game; gameplay input is paused while it is open.
+Fullscreen is borderless on the current monitor and skips the first-join window sizing.
 
 For **8BitDo controller**, the left stick moves, the bottom face button jumps, the left face button or right
 shoulder performs a ranged attack, and the right face button or left shoulder performs a melee attack.

@@ -296,7 +296,7 @@ on the EDT and publishes only changes. `XboxInputAdapter`, `PlayStationInputAdap
 the name SDL reports and map SDL-normalized button positions. Their differences are detection and control hints;
 polling and lifecycle are inherited. The bundled `gamecontrollerdb.txt` adds a macOS mapping for the
 8BitDo Ultimate 2C Wireless over Bluetooth. `GamepadReading` copies the used Jamepad fields so the
-mapping is testable without native SDL. `InputDevice` backs the connection form's Input dropdown and is the single
+mapping is testable without native SDL. `InputDevice` backs the settings overlay's Input dropdown and control guide and is the single
 place that creates an adapter. `ConnectionWindow` swaps adapters by resetting and closing the old one; nothing else
 in the client changes. The shared `ControllerManager` is initialised once, guarded so a missing native library
 leaves only the keyboard, and shut down when the window closes. The client manifest sets
@@ -363,3 +363,18 @@ Future slices can add more platform geometry to `Arena`, new application command
 without changing transport ownership. Existing Singleton, ItemFactory, Observer, platform Prototype and Template Method, Strategy, Adapter, Abstract Factory, Decorator and
 Memento and Facade behavior remain intact. Player combat, projectiles and respawn are already implemented. Scoring,
 persistence, authentication and runtime arena switching remain future work.
+
+## Client look and settings overlay
+
+The client uses a KTU "AIS night" pixel theme implemented with plain Swing and Java2D, without a Look and Feel
+framework. `KtuTheme` holds the colours, loads the bundled pixel fonts (Silkscreen for fixed English labels, VT323 for
+body text and every user-supplied string, because Silkscreen lacks Lithuanian letters) and sets Swing defaults.
+Both fonts are SIL OFL; their licences are in `game-client/src/main/resources/fonts`. `PixelGradient` renders small
+stepped or Bayer-dithered gradients that are drawn scaled up with nearest-neighbour sampling.
+`CharacterPalette` is the single source of each character's colours, used by the picker, the waiting room, the HUD
+cards and the in-arena body tint, so a character looks the same everywhere.
+
+`SettingsOverlay` is the frame's glass pane. Esc (or the Settings button) opens it, Esc closes it, and F11 toggles
+borderless fullscreen. Opening it resets held input, and `ConnectionWindow.sendGameplayInput` drops gameplay input
+while it or the training console is open, so the server simulation keeps running. Fullscreen re-shows the frame
+(`dispose`, `setUndecorated`, `setVisible`) because a displayable frame cannot change its decoration.

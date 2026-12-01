@@ -1,5 +1,6 @@
 package lt.ktu.paskutinisatsiskaitymas.client;
 
+import java.awt.Color;
 import java.awt.FlowLayout;
 import java.awt.Toolkit;
 import java.awt.datatransfer.Clipboard;
@@ -15,7 +16,7 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyState;
 /** Shares the room code between the character picker and waiting room. */
 final class RoomHeader extends JPanel {
     private final JLabel codeLabel = new JLabel();
-    private final JButton copy = new JButton("Copy code");
+    private final JButton copy = new PixelButton("Copy code", PixelButton.Variant.SECONDARY);
     private String code;
 
     RoomHeader(Consumer<String> status) {
@@ -24,7 +25,9 @@ final class RoomHeader extends JPanel {
 
     RoomHeader(Supplier<Clipboard> clipboard, Consumer<String> status) {
         super(new FlowLayout(FlowLayout.LEFT, 10, 4));
-        codeLabel.setFont(codeLabel.getFont().deriveFont(20f));
+        codeLabel.setFont(KtuTheme.heading(16f));
+        codeLabel.setForeground(Color.WHITE);
+        setOpaque(false);
         add(codeLabel);
         add(copy);
         copy.setVisible(false);
