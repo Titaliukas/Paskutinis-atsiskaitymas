@@ -14,6 +14,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
+import javax.swing.border.TitledBorder;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleRequest;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleResult;
 
@@ -26,10 +27,15 @@ final class TrainingConsolePanel extends JPanel {
 
     TrainingConsolePanel(Predicate<String> send, Runnable close) {
         super(new BorderLayout(0, 4));
-        setBorder(BorderFactory.createTitledBorder("Training console"));
-        Font font = new Font(Font.MONOSPACED, Font.PLAIN, 13);
+        TitledBorder titled = BorderFactory.createTitledBorder(BorderFactory.createLineBorder(KtuTheme.FRAME, 3), "Training console");
+        titled.setTitleFont(KtuTheme.heading(16f));
+        titled.setTitleColor(KtuTheme.PERIWINKLE);
+        setBorder(titled);
+        Font font = KtuTheme.body(24f);
         output.setFont(font);
         output.setEditable(false);
+        output.setBackground(KtuTheme.NAVY);
+        output.setForeground(KtuTheme.TEXT);
         output.setFocusable(false);
         output.setLineWrap(true);
         output.setWrapStyleWord(true);

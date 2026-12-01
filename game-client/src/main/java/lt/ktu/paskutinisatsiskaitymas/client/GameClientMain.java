@@ -12,7 +12,13 @@ public final class GameClientMain {
         }
         String address = args.length > 0 ? args[0] : "ws://localhost:8080/game";
         String nickname = args.length > 1 ? args[1] : "Player";
+        // Pixel fonts must not be smoothed; set before the first Swing component exists.
+        System.setProperty("awt.useSystemAAFontSettings", "off");
+        System.setProperty("swing.aatext", "false");
         AssetManager.getInstance();
-        SwingUtilities.invokeLater(() -> new ConnectionWindow(address, nickname).setVisible(true));
+        SwingUtilities.invokeLater(() -> {
+            KtuTheme.install();
+            new ConnectionWindow(address, nickname).setVisible(true);
+        });
     }
 }

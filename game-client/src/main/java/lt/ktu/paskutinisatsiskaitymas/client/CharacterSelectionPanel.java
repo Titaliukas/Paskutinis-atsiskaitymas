@@ -1,9 +1,7 @@
 package lt.ktu.paskutinisatsiskaitymas.client;
 
-import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -13,6 +11,7 @@ import java.awt.GridLayout;
 import java.awt.Image;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -30,8 +29,14 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.StatAllocation;
 
 /** EDT-owned portrait picker. Programmatic selection never emits a user action. */
 final class CharacterSelectionPanel extends JPanel {
-    private static final Color BACKGROUND = new Color(17, 23, 34);
-    private static final Color ACCENT = new Color(109, 186, 255);
+    private static final Color BACKGROUND = KtuTheme.NAVY;
+    private static final Color ACCENT = KtuTheme.PERIWINKLE;
+    private static final int PIXEL = 6;
+    private Color[] palette = CharacterPalette.gradient(SelectCharacter.DEFAULT_CHARACTER);
+    private static final double GLOW_STRENGTH = 0.6;
+    private static final double GLOW_TINT = 0.55;
+    private BufferedImage strip;
+    private BufferedImage glow;
     private final Map<String, JToggleButton> cards = new LinkedHashMap<>();
     private Consumer<String> selectionListener = character -> { };
     private String selectedCharacter = SelectCharacter.DEFAULT_CHARACTER;
@@ -54,12 +59,13 @@ final class CharacterSelectionPanel extends JPanel {
         constraints.fill = GridBagConstraints.HORIZONTAL;
         constraints.insets = new Insets(0, 24, 4, 24);
         JLabel title = new JLabel("Choose your character", SwingConstants.CENTER);
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 22f));
+        title.setFont(KtuTheme.heading(24f));
         title.setForeground(Color.WHITE);
         constraints.gridy = 0;
         add(title, constraints);
         JLabel hint = new JLabel("Choose a portrait and adjust your stats, then confirm your character.", SwingConstants.CENTER);
-        hint.setForeground(new Color(180, 193, 210));
+        hint.setForeground(KtuTheme.PERIWINKLE);
+        hint.setFont(KtuTheme.body(24f));
         constraints.gridy = 1;
         constraints.insets = new Insets(0, 24, 8, 24);
         add(hint, constraints);
@@ -104,6 +110,8 @@ final class CharacterSelectionPanel extends JPanel {
             label.setForeground(Color.WHITE);
             panel.add(label, cell);
             JSlider slider = new JSlider(50, 150, 100);
+            slider.setUI(new PixelSliderUI(slider));
+            slider.putClientProperty(PixelSliderUI.PALETTE, palette);
             slider.setOpaque(false);
             slider.setMinorTickSpacing(5);
             slider.setSnapToTicks(true);
@@ -115,7 +123,7 @@ final class CharacterSelectionPanel extends JPanel {
             cell.weightx = 1;
             panel.add(slider, cell);
             JLabel value = new JLabel("100%", SwingConstants.RIGHT);
-            value.setPreferredSize(new Dimension(44, 20));
+            value.setPreferredSize(new Dimension(64, 24));
             value.setForeground(ACCENT);
             values.put(stat, value);
             cell.gridx = 2;
@@ -199,6 +207,40 @@ final class CharacterSelectionPanel extends JPanel {
         }
         selectedCharacter = character;
         card.setSelected(true);
+        palette = CharacterPalette.gradient(character);
+        sliders.values().forEach(slider -> {
+            slider.putClientProperty(PixelSliderUI.PALETTE, palette);
+            slider.repaint();
+        });
+        strip = null;
+        glow = null;
+        repaint();
+    }
+
+    Color[] backgroundPalette() {
+        return palette.clone();
+    }
+
+    /** Corner glows and a dithered band along the bottom edge, both in the selected character's colours. */
+    @Override
+    protected void paintComponent(Graphics graphics) {
+        super.paintComponent(graphics);
+        int columns = Math.max(1, (getWidth() + PIXEL - 1) / PIXEL);
+        int rows = Math.max(1, (getHeight() + PIXEL - 1) / PIXEL);
+        if (glow == null || glow.getWidth() != columns || glow.getHeight() != rows) {
+            glow = PixelGradient.cornerGlow(KtuTheme.muted(palette, GLOW_TINT), BACKGROUND, columns, rows,
+                    GLOW_STRENGTH);
+        }
+        if (strip == null || strip.getWidth() != columns) {
+            strip = PixelGradient.render(palette, columns, 3, 7, true, PixelGradient.Axis.HORIZONTAL);
+        }
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            PixelGradient.paint(g, glow, 0, 0, columns * PIXEL, rows * PIXEL);
+            PixelGradient.paint(g, strip, 0, getHeight() - 3 * PIXEL, columns * PIXEL, 3 * PIXEL);
+        } finally {
+            g.dispose();
+        }
     }
 
     @Override
@@ -211,15 +253,19 @@ final class CharacterSelectionPanel extends JPanel {
         }
     }
 
-    /** Standard Swing button semantics with a card face and an explicit keyboard-focus outline. */
+    /** Standard Swing toggle semantics with a gradient card face and an explicit keyboard-focus outline. */
     private static final class CharacterCard extends JToggleButton {
+        private static final int SHADOW = 6;
         private final Image portrait;
+        private final Color[] colours;
+        private BufferedImage face;
 
         private CharacterCard(String character, Image portrait) {
             super(character);
             this.portrait = portrait;
-            setPreferredSize(new Dimension(160, 160));
-            setMinimumSize(new Dimension(112, 160));
+            this.colours = CharacterPalette.gradient(character);
+            setPreferredSize(new Dimension(160, 168));
+            setMinimumSize(new Dimension(112, 168));
             setContentAreaFilled(false);
             setBorderPainted(false);
             setRolloverEnabled(true);
@@ -231,55 +277,67 @@ final class CharacterSelectionPanel extends JPanel {
         protected void paintComponent(Graphics graphics) {
             Graphics2D g = (Graphics2D) graphics.create();
             try {
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(isSelected() ? new Color(35, 57, 80)
-                        : getModel().isRollover() && isEnabled() ? new Color(42, 52, 70) : new Color(28, 37, 51));
-                g.fillRoundRect(2, 2, getWidth() - 4, getHeight() - 4, 16, 16);
-                g.setColor(isSelected() ? ACCENT : new Color(66, 80, 100));
-                g.setStroke(new BasicStroke(isSelected() ? 3f : 1f));
-                g.drawRoundRect(2, 2, getWidth() - 5, getHeight() - 5, 16, 16);
+                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+                int width = getWidth() - SHADOW;
+                int height = getHeight() - SHADOW;
+                boolean active = isSelected() || getModel().isRollover() && isEnabled();
+                if (isSelected()) {
+                    g.setColor(KtuTheme.MAGENTA);
+                    g.fillRect(SHADOW, SHADOW, width, height);
+                }
+                int columns = Math.max(1, width / PIXEL);
+                int rows = Math.max(1, height / PIXEL);
+                if (face == null || face.getWidth() != columns || face.getHeight() != rows) {
+                    face = PixelGradient.render(colours, columns, rows, 6, true, PixelGradient.Axis.VERTICAL);
+                }
+                PixelGradient.paint(g, face, 0, 0, width, height);
+                if (!active) {
+                    g.setColor(new Color(11, 16, 48, 160));
+                    g.fillRect(0, 0, width, height);
+                }
+                g.setColor(isSelected() ? Color.WHITE : KtuTheme.FRAME);
+                g.fillRect(0, 0, width, 3);
+                g.fillRect(0, height - 3, width, 3);
+                g.fillRect(0, 0, 3, height);
+                g.fillRect(width - 3, 0, 3, height);
 
-                int size = Math.min(80, getWidth() - 24);
-                int x = (getWidth() - size) / 2;
-                int y = 14;
+                int size = Math.min(80, width - 32);
+                int x = (width - size) / 2;
+                int y = 16;
                 g.setColor(BACKGROUND);
-                g.fillRoundRect(x, y, size, size, 8, 8);
+                g.fillRect(x - 3, y - 3, size + 6, size + 6);
                 if (portrait != null) {
                     double scale = Math.min((double) size / portrait.getWidth(null),
                             (double) size / portrait.getHeight(null));
-                    int width = (int) Math.round(portrait.getWidth(null) * scale);
-                    int height = (int) Math.round(portrait.getHeight(null) * scale);
+                    int portraitWidth = (int) Math.round(portrait.getWidth(null) * scale);
+                    int portraitHeight = (int) Math.round(portrait.getHeight(null) * scale);
                     g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
                             RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-                    g.drawImage(portrait, x + (size - width) / 2, y + (size - height) / 2,
-                            width, height, null);
+                    g.drawImage(portrait, x + (size - portraitWidth) / 2, y + (size - portraitHeight) / 2,
+                            portraitWidth, portraitHeight, null);
                 } else {
-                    g.setFont(getFont().deriveFont(Font.BOLD, 32f));
+                    g.setFont(KtuTheme.heading(32f));
                     g.setColor(Color.LIGHT_GRAY);
-                    centered(g, "?", y + size / 2 + 12);
+                    centered(g, width, "?", y + size / 2 + 12);
                 }
-                g.setFont(getFont().deriveFont(Font.BOLD, 13f));
-                g.setColor(isEnabled() ? Color.WHITE : new Color(160, 173, 190));
-                centered(g, getText(), 118);
+                g.setColor(BACKGROUND);
+                g.fillRect(3, 108, width - 6, 26);
+                g.setFont(KtuTheme.heading(16f));
+                g.setColor(isEnabled() ? Color.WHITE : KtuTheme.DIM);
+                centered(g, width, getText(), 127);
                 if (isSelected()) {
-                    g.setFont(getFont().deriveFont(Font.PLAIN, 12f));
-                    g.setColor(ACCENT);
-                    centered(g, "Selected", 141);
-                }
-                if (hasFocus() && isEnabled()) {
+                    g.setFont(KtuTheme.body(18f));
                     g.setColor(Color.WHITE);
-                    g.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND,
-                            0, new float[]{3, 3}, 0));
-                    g.drawRoundRect(8, 8, getWidth() - 17, getHeight() - 17, 12, 12);
+                    centered(g, width, "Selected", 152);
                 }
             } finally {
                 g.dispose();
             }
         }
 
-        private void centered(Graphics2D g, String text, int baseline) {
+        private static void centered(Graphics2D g, int width, String text, int baseline) {
             FontMetrics metrics = g.getFontMetrics();
-            g.drawString(text, (getWidth() - metrics.stringWidth(text)) / 2, baseline);
+            g.drawString(text, (width - metrics.stringWidth(text)) / 2, baseline);
         }
     }
 }

@@ -191,7 +191,7 @@ class HudCompositeTest {
             for (int x = 0; x < WIDTH; x++) {
                 if (a.getRGB(x, y) != b.getRGB(x, y)) {
                     changed++;
-                    assertTrue(y >= 60 && y <= 74, "EX row stays below Stress and above Player N");
+                    assertTrue(y >= 54 && y <= 71, "EX row stays below Stress and above the health bar");
                     assertTrue(x >= 100 && x < 260, "EX row stays in the existing text column");
                 }
             }

@@ -45,36 +45,53 @@ final class PlayerCardElement implements HudElement {
     }
 
     private void drawCard(Graphics2D g, PlayerSnapshot player, int width, HudContext context) {
-        Color accent = HudStyle.PLAYER_COLORS[player.slot()];
+        Color accent = CharacterPalette.accent(player.character());
         boolean local = player.playerId().equals(context.localPlayerId());
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+        int height = HudStyle.CARD_HEIGHT;
         g.setColor(HudStyle.CARD_BACKGROUND);
-        g.fillRoundRect(0, 0, width, HudStyle.CARD_HEIGHT, 8, 8);
-        g.setColor(accent);
-        g.fillRect(1, 9, 3, HudStyle.CARD_HEIGHT - 18);
-        g.setColor(local ? Color.WHITE : accent);
-        g.drawRoundRect(0, 0, width - 1, HudStyle.CARD_HEIGHT - 1, 8, 8);
-        if (local) {
-            g.drawRoundRect(1, 1, width - 3, HudStyle.CARD_HEIGHT - 3, 7, 7);
-        }
+        g.fillRect(0, 0, width, height);
+        Color frame = local ? Color.WHITE : accent;
+        g.setColor(frame);
+        g.fillRect(0, 0, width, 3);
+        g.fillRect(0, height - 3, width, 3);
+        g.fillRect(0, 0, 3, height);
+        g.fillRect(width - 3, 0, 3, height);
         drawPortrait(g, 12, 14, 64, player.character(), context.assets());
         int textX = 88;
         int textWidth = width - 100;
         Font original = g.getFont();
-        g.setFont(original.deriveFont(Font.BOLD, 13f));
+        g.setFont(KtuTheme.body(24f));
         g.setColor(Color.WHITE);
-        g.drawString(HudStyle.ellipsize(g, player.nickname(), textWidth), textX, 23);
-        g.setFont(original.deriveFont(Font.PLAIN, 12f));
+        g.drawString(HudStyle.ellipsize(g, player.nickname(), textWidth), textX, 24);
+        g.setFont(KtuTheme.heading(8f));
         String stress = BigDecimal.valueOf(player.stressLevel()).stripTrailingZeros().toPlainString();
-        g.drawString(HudStyle.ellipsize(g, "Stress: " + stress, textWidth), textX, 42);
-        g.drawString(HudStyle.ellipsize(g, context.examinatorStatus(player.playerId()), textWidth), textX, 60);
+        g.setColor(KtuTheme.TEXT);
+        g.drawString(HudStyle.ellipsize(g, "Stress: " + stress, textWidth), textX, 40);
+        g.drawString(HudStyle.ellipsize(g, context.examinatorStatus(player.playerId()), textWidth), textX, 54);
+        drawHealth(g, player, textX, 60, textWidth);
         g.setColor(local ? Color.WHITE : accent);
-        g.setFont(original.deriveFont(Font.PLAIN, 11f));
-        g.drawString("Player " + (player.slot() + 1) + (local ? " (you)" : ""), textX, 78);
+        g.drawString("Player " + (player.slot() + 1) + (local ? " (you)" : ""), textX, 84);
         g.setFont(original);
     }
 
+    /** Stepped gradient bar in the character's colours; the unfilled part stays dark. */
+    private static void drawHealth(Graphics2D g, PlayerSnapshot player, int x, int y, int width) {
+        int barHeight = 8;
+        g.setColor(KtuTheme.PANEL);
+        g.fillRect(x, y, width, barHeight);
+        double fraction = player.maxHealth() <= 0 ? 0
+                : Math.max(0, Math.min(1, player.health() / (double) player.maxHealth()));
+        int filled = (int) Math.round((width - 2) * fraction);
+        if (filled > 0) {
+            int columns = Math.max(1, filled / 3);
+            PixelGradient.paint(g, PixelGradient.render(CharacterPalette.gradient(player.character()),
+                    columns, 2, 6, false, PixelGradient.Axis.HORIZONTAL), x + 1, y + 1, columns * 3, barHeight - 2);
+        }
+    }
+
     private static void drawPortrait(Graphics2D g, int x, int y, int size, String character, AssetManager assets) {
-        g.setColor(new Color(33, 42, 57));
+        g.setColor(KtuTheme.PANEL);
         g.fillRect(x, y, size, size);
         Image portrait = assets.getImage(character + "_PORTRAIT");
         if (portrait != null) {
@@ -86,7 +103,7 @@ final class PlayerCardElement implements HudElement {
         } else {
             g.setColor(Color.LIGHT_GRAY);
             g.fillOval(x + size / 3, y + size / 8, size / 3, size / 3);
-            g.fillRoundRect(x + size / 6, y + size / 2, size * 2 / 3, size * 3 / 8, 8, 8);
+            g.fillRect(x + size / 6, y + size / 2, size * 2 / 3, size * 3 / 8);
         }
     }
 }

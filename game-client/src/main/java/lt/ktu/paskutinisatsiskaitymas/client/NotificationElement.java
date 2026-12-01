@@ -20,7 +20,7 @@ final class NotificationElement implements HudElement {
         int x = (int) Math.round(context.offsetX() + 480 * scale - width / 2.0);
         int y = (int) Math.round(context.offsetY() + 480 * scale - height / 2.0);
         g.setColor(HudStyle.CARD_BACKGROUND);
-        g.fillRoundRect(x, y, width, height, 6, 6);
+        g.fillRect(x, y, width, height);
         g.setColor(Color.WHITE);
         g.drawString(text, x + 8, y + 4 + metrics.getAscent());
     }
