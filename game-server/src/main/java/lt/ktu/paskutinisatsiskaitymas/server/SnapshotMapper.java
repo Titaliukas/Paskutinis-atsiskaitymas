@@ -70,7 +70,7 @@ final class SnapshotMapper {
                 : new MatchSnapshot.Outcome(result.winner() == null ? null : participant(result.winner()));
         var state = new MatchSnapshot(MatchSnapshot.Phase.valueOf(match.phase().name()), match.remainingPhaseSeconds(),
                 match.waveNumber(), upcomingSpawns, match.eliminatedPlayers().stream().map(SnapshotMapper::participant)
-                        .toList(), outcome);
+                        .toList(), outcome, match.round());
         return new WorldSnapshot(tick, arena, players, items, npcs, attacks, projectiles, examinators, state);
     }
 

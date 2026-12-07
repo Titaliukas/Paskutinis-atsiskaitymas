@@ -21,15 +21,18 @@ final class MatchOverlayElement implements HudElement {
         var match = context.snapshot().match();
         // Leave the rooftop spawn marker visible above the warning banner.
         int phaseShiftY = match.phase() == Phase.WAVE_WARNING ? 135 : 0;
-        drawBanner(g, context, phaseBanner(match, context.localPlayerId()), phaseShiftY);
-        if (match.phase() == Phase.FINISHED || match.phase() == Phase.TRAINING) {
+        drawBanner(g, context.assets(), context.width(), context.height(),
+                phaseBanner(match, context.localPlayerId()), phaseShiftY);
+        if (match.outcome() != null || match.phase() == Phase.TRAINING) {
             return;
         }
         Banner banner = context.matchBanner();
         // A quickly cleared wave can still be showing its banner when the cooldown appears above it.
         int shiftY = banner != null && banner.art() == StateArt.WAVE_START && match.phase() == Phase.COOLDOWN ? 200 : 0;
-        drawBanner(g, context, banner, shiftY);
-        if (isSpectator(match, context.localPlayerId())) {
+        drawBanner(g, context.assets(), context.width(), context.height(), banner, shiftY);
+        UUID local = context.localPlayerId();
+        if (isSpectator(match, local) || match.round() > 0 && local != null
+                && context.snapshot().players().stream().noneMatch(player -> player.playerId().equals(local))) {
             drawSpectator(g, context);
         }
     }
@@ -44,7 +47,7 @@ final class MatchOverlayElement implements HudElement {
             });
             case COOLDOWN -> new Banner(StateArt.COOLDOWN, (int) Math.ceil(match.remainingSeconds()) + " s");
             case WAVE_WARNING -> new Banner(StateArt.WAVE_WARNING, Integer.toString(match.waveNumber() + 1));
-            case FINISHED -> {
+            case FINISHED, POST_MATCH_STATS -> {
                 var winner = match.outcome().winner();
                 yield winner == null ? new Banner(StateArt.NO_WINNER)
                         : new Banner(winner.playerId().equals(localPlayerId) ? StateArt.VICTORY : StateArt.DEFEAT,
@@ -55,22 +58,22 @@ final class MatchOverlayElement implements HudElement {
     }
 
     static boolean isSpectator(MatchSnapshot match, UUID localPlayerId) {
-        return match.phase() != Phase.FINISHED && match.eliminations().stream()
+        return match.outcome() == null && match.eliminations().stream()
                 .anyMatch(player -> player.playerId().equals(localPlayerId));
     }
 
-    private static void drawBanner(Graphics2D g, HudContext context, Banner banner, int shiftY) {
+    static void drawBanner(Graphics2D g, AssetManager assets, int width, int height, Banner banner, int shiftY) {
         if (banner == null) {
             return;
         }
-        Image image = context.assets().stateImage(banner.art());
+        Image image = assets.stateImage(banner.art());
         if (image == null) {
             return;
         }
-        double scale = Math.min(context.width() / (double) ART_WIDTH, context.height() / (double) ART_HEIGHT);
+        double scale = Math.min(width / (double) ART_WIDTH, height / (double) ART_HEIGHT);
         Graphics2D art = (Graphics2D) g.create();
         try {
-            art.translate((context.width() - ART_WIDTH * scale) / 2, (context.height() - ART_HEIGHT * scale) / 2);
+            art.translate((width - ART_WIDTH * scale) / 2, (height - ART_HEIGHT * scale) / 2);
             art.scale(scale, scale);
             art.translate(0, shiftY);
             art.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);

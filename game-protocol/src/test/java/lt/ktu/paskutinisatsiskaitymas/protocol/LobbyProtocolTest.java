@@ -9,6 +9,34 @@ class LobbyProtocolTest {
     private final JsonMessageCodec codec = new JsonMessageCodec();
 
     @Test
+    void rematchMessagesAndConfirmedReadinessRoundTrip() throws Exception {
+        var ready = new SetRematchReady(2, true);
+        var play = new PlayAgain(2);
+        assertEquals("{\"type\":\"SET_REMATCH_READY\",\"round\":2,\"ready\":true}", codec.encode(ready));
+        assertEquals("{\"type\":\"PLAY_AGAIN\",\"round\":2}", codec.encode(play));
+        for (Message message : List.of(ready, new SetRematchReady(2, false), play)) {
+            assertEquals(message, codec.decode(codec.encode(message)));
+        }
+        var host = new LobbyMember(UUID.randomUUID(), 0, "Host", "GOGIS");
+        var guest = new LobbyMember(UUID.randomUUID(), 1, "Guest", "VACIJUS");
+        var roster = List.of(host, guest);
+        var state = new LobbyState("ABC123", host.playerId(), LobbyState.Phase.RUNNING, roster, ArenaId.COMBAT,
+                List.of(guest.playerId()));
+        String json = codec.encode(state);
+        assertEquals(state, codec.decode(json));
+        for (String invalid : List.of(
+                "{\"type\":\"PLAY_AGAIN\",\"round\":-1}",
+                "{\"type\":\"PLAY_AGAIN\"}",
+                "{\"type\":\"SET_REMATCH_READY\",\"round\":2}",
+                "{\"type\":\"SET_REMATCH_READY\",\"round\":2,\"ready\":\"true\"}",
+                json.replace("\"arenaType\":\"combat\"", "\"arenaType\":\"training\""),
+                json.replace("\"RUNNING\"", "\"WAITING\""),
+                json.replace("\"readyGuests\":[\"" + guest.playerId(), "\"readyGuests\":[\"" + host.playerId()))) {
+            assertThrows(ProtocolException.class, () -> codec.decode(invalid), invalid);
+        }
+    }
+
+    @Test
     void roundTripsEveryLobbyMessageWithExplicitNames() throws Exception {
         UUID host = UUID.randomUUID();
         List<Message> messages = List.of(new CreateLobby("Host"),

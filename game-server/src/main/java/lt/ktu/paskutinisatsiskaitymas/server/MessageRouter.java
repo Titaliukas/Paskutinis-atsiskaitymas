@@ -8,6 +8,8 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.LeaveLobby;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ListLobbies;
 import lt.ktu.paskutinisatsiskaitymas.protocol.SelectCharacter;
 import lt.ktu.paskutinisatsiskaitymas.protocol.StartGame;
+import lt.ktu.paskutinisatsiskaitymas.protocol.SetRematchReady;
+import lt.ktu.paskutinisatsiskaitymas.protocol.PlayAgain;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ErrorMessage;
 import lt.ktu.paskutinisatsiskaitymas.protocol.InputState;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Message;
@@ -35,6 +37,10 @@ final class MessageRouter {
             mediator.leave(session);
         } else if (message instanceof StartGame) {
             mediator.start(session);
+        } else if (message instanceof SetRematchReady request) {
+            mediator.ready(session, request);
+        } else if (message instanceof PlayAgain request) {
+            mediator.playAgain(session, request);
         } else if (message instanceof InputState input) {
             mediator.input(session, input);
         } else if (message instanceof ConsoleRequest request) {

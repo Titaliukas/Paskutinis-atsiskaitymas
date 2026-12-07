@@ -13,7 +13,13 @@ public record InputCommand(
         boolean ranged,
         boolean melee,
         boolean examinator,
-        boolean prone) implements GameCommand {
+        boolean prone,
+        long round) implements GameCommand {
+    public InputCommand(UUID playerId, long sequence, boolean left, boolean right, boolean jump,
+            boolean ranged, boolean melee, boolean examinator, boolean prone) {
+        this(playerId, sequence, left, right, jump, ranged, melee, examinator, prone, 0);
+    }
+
     public InputCommand(UUID playerId, long sequence, boolean left, boolean right, boolean jump,
             boolean ranged, boolean melee) {
         this(playerId, sequence, left, right, jump, ranged, melee, false, false);
@@ -21,8 +27,8 @@ public record InputCommand(
 
     public InputCommand {
         Objects.requireNonNull(playerId, "playerId");
-        if (sequence < 0) {
-            throw new IllegalArgumentException("Input sequence cannot be negative");
+        if (sequence < 0 || round < 0) {
+            throw new IllegalArgumentException("Input sequence and round cannot be negative");
         }
     }
 

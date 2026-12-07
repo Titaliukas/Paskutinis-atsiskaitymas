@@ -4,10 +4,12 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -16,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import lt.ktu.paskutinisatsiskaitymas.application.InputCommand;
 import lt.ktu.paskutinisatsiskaitymas.application.JoinPlayerCommand;
 import lt.ktu.paskutinisatsiskaitymas.application.LeavePlayerCommand;
+import lt.ktu.paskutinisatsiskaitymas.application.RestartMatchCommand;
 import lt.ktu.paskutinisatsiskaitymas.application.TrainingConsoleCommand;
 import lt.ktu.paskutinisatsiskaitymas.application.TrainingConsoleInterpreter;
 import lt.ktu.paskutinisatsiskaitymas.domain.Arena;
@@ -37,7 +40,11 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.SelectCharacter;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyClosed;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyMember;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyState;
+import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Message;
+import lt.ktu.paskutinisatsiskaitymas.protocol.PlayAgain;
+import lt.ktu.paskutinisatsiskaitymas.protocol.SetRematchReady;
+import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Welcome;
 
 /**
@@ -186,6 +193,61 @@ final class ServerLobbyMediator implements LobbyMediator {
     }
 
     @Override
+    public synchronized void ready(ConnectionSession participant, SetRematchReady request) {
+        Lobby lobby = membership(participant);
+        if (lobby == null || !canRematch(lobby, participant, request.round())) {
+            return;
+        }
+        if (lobby.hostConnectionId.equals(participant.id)) {
+            error(participant, "GUEST_REQUIRED", "Only guests set rematch readiness");
+            return;
+        }
+        if (request.ready()) {
+            lobby.readyGuests.add(participant.playerId);
+        } else {
+            lobby.readyGuests.remove(participant.playerId);
+        }
+        publishState(lobby);
+    }
+
+    @Override
+    public synchronized void playAgain(ConnectionSession participant, PlayAgain request) {
+        Lobby lobby = membership(participant);
+        if (lobby == null) {
+            return;
+        }
+        if (!lobby.hostConnectionId.equals(participant.id)) {
+            error(participant, "HOST_REQUIRED", "Only the host can start another round");
+        } else if (canRematch(lobby, participant, request.round())) {
+            if (lobby.readyGuests.isEmpty()) {
+                error(participant, "GUEST_READY_REQUIRED", "At least one connected guest must be ready");
+                return;
+            }
+            List<JoinPlayerCommand> players = lobby.members.values().stream().map(Member::join)
+                    .filter(join -> join.playerId().equals(participant.playerId) || lobby.readyGuests.contains(join.playerId()))
+                    .toList();
+            var restart = new RestartMatchCommand(request.round(), players);
+            if (!lobby.runtime.commands().offerAfterEvicting(restart, command -> command instanceof InputCommand)) {
+                error(participant, "SERVER_BUSY", "The command queue is full. Try again");
+                return;
+            }
+            // Reserve the transition under the same lock used for readiness, departures and snapshot publication.
+            lobby.round++;
+            lobby.postMatch = false;
+            lobby.readyGuests.clear();
+            publishState(lobby);
+        }
+    }
+
+    private static boolean canRematch(Lobby lobby, ConnectionSession participant, long round) {
+        if (!lobby.postMatch || lobby.round != round) {
+            error(participant, "REMATCH_UNAVAILABLE", "Wait for the current Combat stats screen");
+            return false;
+        }
+        return true;
+    }
+
+    @Override
     public synchronized void input(ConnectionSession participant, InputState input) {
         Lobby lobby = membership(participant);
         if (lobby == null) {
@@ -193,8 +255,10 @@ final class ServerLobbyMediator implements LobbyMediator {
         }
         if (!lobby.running) {
             error(participant, "GAME_NOT_STARTED", "Wait for the host to start the game");
-        } else if (!lobby.runtime.commands().offer(new InputCommand(participant.playerId, input.sequence(),
-                input.left(), input.right(), input.jump(), input.ranged(), input.melee(), input.examinator(), input.prone()))) {
+        } else if (!lobby.postMatch && input.round() == lobby.round
+                && !lobby.runtime.commands().offer(new InputCommand(participant.playerId, input.sequence(),
+                        input.left(), input.right(), input.jump(), input.ranged(), input.melee(), input.examinator(),
+                        input.prone(), input.round()))) {
             error(participant, "SERVER_BUSY", "The command queue is full");
         }
     }
@@ -251,14 +315,21 @@ final class ServerLobbyMediator implements LobbyMediator {
                 lobby.members.values().stream().map(member -> new LobbyMember(member.participant().playerId,
                         member.participant().slot, member.participant().nickname,
                         member.join() == null ? null : member.join().characterType().name())).toList(),
-                lobby.arenaId());
+                lobby.arenaId(), List.copyOf(lobby.readyGuests));
         lobby.members.values().forEach(member -> member.participant().send(state));
     }
 
     private synchronized void publishGame(Lobby lobby, Message message) {
-        if (!closed && lobbies.get(lobby.code) == lobby && lobby.running) {
-            lobby.members.values().forEach(member -> member.participant().send(message));
+        if (closed || lobbies.get(lobby.code) != lobby || !lobby.running) {
+            return;
         }
+        if (message instanceof WorldSnapshot snapshot) {
+            if (snapshot.match().round() != lobby.round) {
+                return;
+            }
+            lobby.postMatch = snapshot.match().phase() == MatchSnapshot.Phase.POST_MATCH_STATS;
+        }
+        lobby.members.values().forEach(member -> member.participant().send(message));
     }
 
     @Override
@@ -293,6 +364,7 @@ final class ServerLobbyMediator implements LobbyMediator {
                 }
             }
             lobby.members.remove(participant.id);
+            lobby.readyGuests.remove(participant.playerId);
             lobby.slots.release(participant.id);
             participant.clearMembership();
             participant.send(new LobbyClosed("You left the room."));
@@ -388,7 +460,10 @@ final class ServerLobbyMediator implements LobbyMediator {
         private final Arena arena;
         private final PlayerSlots slots = new PlayerSlots();
         private final Map<UUID, Member> members = new LinkedHashMap<>();
+        private final Set<UUID> readyGuests = new LinkedHashSet<>();
         private boolean running;
+        private boolean postMatch;
+        private long round;
         private GameRuntime runtime;
 
         private Lobby(String code, UUID hostConnectionId, Arena arena) {

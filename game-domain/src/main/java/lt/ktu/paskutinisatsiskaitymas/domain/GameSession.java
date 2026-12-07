@@ -12,6 +12,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /** Single authoritative match aggregate. Callers must confine mutation to the game-loop thread. */
 public final class GameSession {
     private final UUID id;
+    private final Arena arenaTemplate;
     private final Arena arena;
     private final PlayerTargets characters = new PlayerTargets();
     private final Map<UUID, Player> spectators = new LinkedHashMap<>();
@@ -38,13 +39,18 @@ public final class GameSession {
 
     private GameSession(UUID id, Arena arena, boolean spawnInitialNpcs) {
         this.id = Objects.requireNonNull(id, "id");
-        Objects.requireNonNull(arena, "arena");
+        arenaTemplate = Objects.requireNonNull(arena, "arena");
         this.arena = new Arena(arena.name(), arena.type(), arena.width(), arena.height(),
                 arena.platforms().stream().map(Platform::clone).toList(), arena.playerSpawns(),
                 arena.npcSpawns(), arena.groundY(), arena.sidePassage());
         if (spawnInitialNpcs) {
             spawnArenaNpcs();
         }
+    }
+
+    /** Creates an empty round from the original arena, including its initial platform positions. */
+    public GameSession freshCombatRound() {
+        return awaitingNpcWave(UUID.randomUUID(), arenaTemplate);
     }
 
     public static GameSession createDefault() {

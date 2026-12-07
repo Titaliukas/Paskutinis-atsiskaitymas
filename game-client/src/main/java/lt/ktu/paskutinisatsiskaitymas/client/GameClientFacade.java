@@ -125,6 +125,16 @@ public final class GameClientFacade implements AutoCloseable {
         connection.startGame();
     }
 
+    void setRematchReady(long round, boolean ready) {
+        requireEdt();
+        connection.setRematchReady(round, ready);
+    }
+
+    void playAgain(long round) {
+        requireEdt();
+        connection.playAgain(round);
+    }
+
     public void disconnect() {
         requireEdt();
         synchronized (connection) {
@@ -145,6 +155,11 @@ public final class GameClientFacade implements AutoCloseable {
     public void sendInput(PlayerInput input) {
         requireEdt();
         connection.sendInput(input);
+    }
+
+    void sendInput(PlayerInput input, long round) {
+        requireEdt();
+        connection.sendInput(input, round);
     }
 
     boolean sendConsoleCommand(String line) {

@@ -1,10 +1,20 @@
 package lt.ktu.paskutinisatsiskaitymas.client;
 
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
+import javax.swing.JButton;
+import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
+import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
+import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyMember;
+import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyState;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot.Outcome;
@@ -46,7 +56,7 @@ class MatchPresentationTest {
         var nextWave = match(Phase.NPC_WAVE, 0, 2);
         presentation.accept(nextWave, 8 * SECOND);
         assertEquals(new MatchPresentation.Banner(StateArt.WAVE_START, "2"), presentation.banner());
-        presentation.accept(new MatchSnapshot(Phase.FINISHED, 0, 2, List.of(), List.of(FIRST, SECOND_PLAYER),
+        presentation.accept(new MatchSnapshot(Phase.FINISHED, 2, 2, List.of(), List.of(FIRST, SECOND_PLAYER),
                 new Outcome(null)), 8 * SECOND + 1);
         assertNull(presentation.banner());
         presentation.clear();
@@ -70,13 +80,13 @@ class MatchPresentationTest {
                 MatchOverlayElement.phaseBanner(match(Phase.WAVE_WARNING, 1.1, 7), null));
         assertNull(MatchOverlayElement.phaseBanner(match(Phase.TRAINING, 0, 0), FIRST.playerId()));
 
-        var finished = new MatchSnapshot(Phase.FINISHED, 0, 1, List.of(), List.of(SECOND_PLAYER), new Outcome(FIRST));
+        var finished = new MatchSnapshot(Phase.FINISHED, 2, 1, List.of(), List.of(SECOND_PLAYER), new Outcome(FIRST));
         assertEquals(new MatchPresentation.Banner(StateArt.VICTORY, FIRST.nickname()),
                 MatchOverlayElement.phaseBanner(finished, FIRST.playerId()));
         assertEquals(new MatchPresentation.Banner(StateArt.DEFEAT, FIRST.nickname()),
                 MatchOverlayElement.phaseBanner(finished, SECOND_PLAYER.playerId()));
         assertFalse(MatchOverlayElement.isSpectator(finished, SECOND_PLAYER.playerId()));
-        var noWinner = new MatchSnapshot(Phase.FINISHED, 0, 1, List.of(), List.of(FIRST, SECOND_PLAYER), new Outcome(null));
+        var noWinner = new MatchSnapshot(Phase.FINISHED, 2, 1, List.of(), List.of(FIRST, SECOND_PLAYER), new Outcome(null));
         assertEquals(StateArt.NO_WINNER, MatchOverlayElement.phaseBanner(noWinner, FIRST.playerId()).art());
     }
 
@@ -84,7 +94,7 @@ class MatchPresentationTest {
     void winnerNicknameFitsItsPngFieldAtAResizedAspectRatioAndSpectatorBadgeRenders() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var namedWinner = new Participant(FIRST.playerId(), "ŽŪĄČĘĖĮŠ".repeat(4));
-            var finished = new MatchSnapshot(Phase.FINISHED, 0, 1, List.of(), List.of(), new Outcome(namedWinner));
+            var finished = new MatchSnapshot(Phase.FINISHED, 2, 1, List.of(), List.of(), new Outcome(namedWinner));
             BufferedImage rendered = hudImage(finished, namedWinner.playerId());
             BufferedImage base = new BufferedImage(800, 500, BufferedImage.TYPE_INT_ARGB);
             var g = base.createGraphics();
@@ -119,6 +129,57 @@ class MatchPresentationTest {
                 panel.clearGame();
             }
         });
+    }
+
+    @Test
+    void statsControlsUseServerConfirmedReadinessAndKeepTheFinalResult() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            List<Boolean> guestRequests = new ArrayList<>();
+            List<String> hostRequests = new ArrayList<>();
+            var panel = new PostMatchStatsPanel(guestRequests::add, () -> hostRequests.add("restart"));
+            var stats = new MatchSnapshot(Phase.POST_MATCH_STATS, 0, 3, List.of(), List.of(FIRST), new Outcome(null));
+            panel.showResult(stats, FIRST.playerId());
+            assertTrue(components(panel).anyMatch(child -> child.getAccessibleContext() != null
+                    && "No winner".equals(child.getAccessibleContext().getAccessibleName())));
+            assertTrue(components(panel).anyMatch(child -> child instanceof JLabel label
+                    && label.getText().equals("3")));
+
+            var members = List.of(new LobbyMember(FIRST.playerId(), 0, FIRST.nickname(), "GOGIS"),
+                    new LobbyMember(SECOND_PLAYER.playerId(), 1, SECOND_PLAYER.nickname(), "VACIJUS"));
+            var unready = new LobbyState("ABC123", FIRST.playerId(), LobbyState.Phase.RUNNING, members);
+            var ready = new LobbyState("ABC123", FIRST.playerId(), LobbyState.Phase.RUNNING, members, ArenaId.COMBAT,
+                    List.of(SECOND_PLAYER.playerId()));
+            panel.showReadiness(unready, SECOND_PLAYER.playerId());
+            JButton readyButton = button(panel, "Ready");
+            readyButton.doClick(0);
+            assertEquals(List.of(true), guestRequests);
+            assertEquals("Ready", readyButton.getText());
+            panel.showReadiness(ready, SECOND_PLAYER.playerId());
+            assertEquals("Unready", readyButton.getText());
+            readyButton.doClick(0);
+            assertEquals(List.of(true, false), guestRequests);
+
+            panel.showReadiness(unready, FIRST.playerId());
+            JButton playAgain = button(panel, "Play Again");
+            assertFalse(readyButton.isVisible());
+            assertFalse(playAgain.isEnabled());
+            panel.showReadiness(ready, FIRST.playerId());
+            assertTrue(playAgain.isEnabled());
+            assertTrue(components(panel).anyMatch(child -> child instanceof JLabel label
+                    && label.getText().equals("Ready guests · 1")));
+            playAgain.doClick(0);
+            assertEquals(List.of("restart"), hostRequests);
+        });
+    }
+
+    private static JButton button(Container panel, String text) {
+        return components(panel).filter(JButton.class::isInstance).map(JButton.class::cast)
+                .filter(button -> text.equals(button.getText())).findFirst().orElseThrow();
+    }
+
+    private static Stream<Component> components(Container panel) {
+        return Arrays.stream(panel.getComponents()).flatMap(child -> child instanceof Container container
+                ? Stream.concat(Stream.of(child), components(container)) : Stream.of(child));
     }
 
     private static MatchSnapshot match(Phase phase, double seconds, int wave) {

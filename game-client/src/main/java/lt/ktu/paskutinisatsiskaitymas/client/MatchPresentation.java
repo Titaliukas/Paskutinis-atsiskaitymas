@@ -18,7 +18,7 @@ final class MatchPresentation {
     private long expiresAt;
 
     void accept(MatchSnapshot match, long now) {
-        if (match.phase() == Phase.FINISHED || match.phase() == Phase.TRAINING) {
+        if (match.outcome() != null || match.phase() == Phase.TRAINING) {
             current = null;
             pending.clear();
             return;

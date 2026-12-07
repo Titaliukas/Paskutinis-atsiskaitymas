@@ -64,11 +64,15 @@ class JsonMessageCodecTest {
         var warning = new MatchSnapshot(MatchSnapshot.Phase.WAVE_WARNING, 1.75, 2,
                 List.of(new MatchSnapshot.SpawnPoint(360, 151), new MatchSnapshot.SpawnPoint(580, 357)),
                 eliminated, null);
-        var draw = new MatchSnapshot(MatchSnapshot.Phase.FINISHED, 0, 2, List.of(), eliminated,
+        var draw = new MatchSnapshot(MatchSnapshot.Phase.FINISHED, 2, 2, List.of(), eliminated,
                 new MatchSnapshot.Outcome(null));
-        var victory = new MatchSnapshot(MatchSnapshot.Phase.FINISHED, 0, 2, List.of(), eliminated,
+        var victory = new MatchSnapshot(MatchSnapshot.Phase.FINISHED, 2, 2, List.of(), eliminated,
                 new MatchSnapshot.Outcome(winner));
-        for (var match : List.of(warning, draw, victory)) {
+        var drawStats = new MatchSnapshot(MatchSnapshot.Phase.POST_MATCH_STATS, 0, 2, List.of(), eliminated,
+                draw.outcome(), 1);
+        var victoryStats = new MatchSnapshot(MatchSnapshot.Phase.POST_MATCH_STATS, 0, 2, List.of(), eliminated,
+                victory.outcome(), 1);
+        for (var match : List.of(warning, draw, victory, drawStats, victoryStats)) {
             var snapshot = combatSnapshot(match);
             assertEquals(snapshot, codec.decode(codec.encode(snapshot)));
         }
@@ -87,6 +91,9 @@ class JsonMessageCodecTest {
                 json.replace("\"WAVE_WARNING\"", "\"COOLING\""),
                 json.replace("\"WAVE_WARNING\"", "4"),
                 json.replace("\"WAVE_WARNING\"", "\"FINISHED\""),
+                json.replace("\"WAVE_WARNING\"", "\"POST_MATCH_STATS\""),
+                json.replace("\"round\":0", "\"round\":-1"),
+                json.replace(",\"round\":0", ""),
                 json.replace("\"remainingSeconds\":1.75", "\"remainingSeconds\":-1"),
                 json.replace("\"waveNumber\":2", "\"waveNumber\":2.5"),
                 json.replace("\"x\":360.0", "\"x\":960.0"),
@@ -135,7 +142,7 @@ class JsonMessageCodecTest {
     @Test
     void decodesAttackKeysFromInputMessage() throws Exception {
         Message message = codec.decode("{\"type\":\"INPUT\",\"sequence\":3,\"left\":false,"
-                + "\"right\":true,\"jump\":false,\"ranged\":true,\"melee\":false,\"examinator\":false,\"prone\":false}");
+                + "\"right\":true,\"jump\":false,\"ranged\":true,\"melee\":false,\"examinator\":false,\"prone\":false,\"round\":0}");
         assertEquals(new InputState(3, false, true, false, true, false), message);
     }
 

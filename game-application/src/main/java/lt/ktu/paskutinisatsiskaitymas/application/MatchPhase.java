@@ -7,6 +7,7 @@ public enum MatchPhase {
     COOLDOWN(true, false),
     WAVE_WARNING(true, false),
     FINISHED(false, false),
+    POST_MATCH_STATS(false, false),
     TRAINING(true, true);
 
     private final boolean jump;

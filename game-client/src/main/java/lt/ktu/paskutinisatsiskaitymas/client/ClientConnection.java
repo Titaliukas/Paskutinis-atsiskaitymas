@@ -33,6 +33,9 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleRequest;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ConsoleResult;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Welcome;
 import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
+import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot;
+import lt.ktu.paskutinisatsiskaitymas.protocol.PlayAgain;
+import lt.ktu.paskutinisatsiskaitymas.protocol.SetRematchReady;
 
 /** Asynchronous connection shared by the room browser, lobby and game. */
 public final class ClientConnection implements AutoCloseable {
@@ -47,6 +50,7 @@ public final class ClientConnection implements AutoCloseable {
     private ListLobbies firstPage = new ListLobbies(null);
     private WebSocket socket;
     private Welcome admission;
+    private WorldSnapshot latestSnapshot;
     private ConnectionStatus.State phase = ConnectionStatus.State.DISCONNECTED;
     private long generation;
     private long inputSequence;
@@ -132,6 +136,24 @@ public final class ClientConnection implements AutoCloseable {
         }
     }
 
+    synchronized void setRematchReady(long round, boolean ready) {
+        if (isStatsRound(round)) {
+            request(new SetRematchReady(round, ready));
+        }
+    }
+
+    synchronized void playAgain(long round) {
+        if (isStatsRound(round)) {
+            request(new PlayAgain(round));
+        }
+    }
+
+    private boolean isStatsRound(long round) {
+        return phase == ConnectionStatus.State.CONNECTED && latestSnapshot != null
+                && latestSnapshot.match().phase() == MatchSnapshot.Phase.POST_MATCH_STATS
+                && latestSnapshot.match().round() == round;
+    }
+
     public synchronized void leaveLobby() {
         if (admission != null && phase != ConnectionStatus.State.BROWSING) {
             request(new LeaveLobby());
@@ -191,8 +213,9 @@ public final class ClientConnection implements AutoCloseable {
         });
     }
 
-    void sendInput(PlayerInput input) {
-        sendInput(input.left(), input.right(), input.jump(), input.ranged(), input.melee(), input.examinator(), input.prone());
+    synchronized void sendInput(PlayerInput input) {
+        long round = latestSnapshot == null ? 0 : latestSnapshot.match().round();
+        sendInput(input, round);
     }
 
     public synchronized void sendInput(boolean left, boolean right, boolean jump, boolean ranged, boolean melee) {
@@ -201,8 +224,15 @@ public final class ClientConnection implements AutoCloseable {
 
     public synchronized void sendInput(boolean left, boolean right, boolean jump, boolean ranged, boolean melee,
             boolean examinator, boolean prone) {
-        if (phase == ConnectionStatus.State.CONNECTED && socket != null && pendingRequest == null) {
-            send(new InputState(inputSequence++, left, right, jump, ranged, melee, examinator, prone));
+        sendInput(new PlayerInput(left, right, jump, ranged, melee, examinator, prone));
+    }
+
+    synchronized void sendInput(PlayerInput input, long round) {
+        if (phase == ConnectionStatus.State.CONNECTED && socket != null && pendingRequest == null
+                && (latestSnapshot == null ? round == 0
+                        : latestSnapshot.match().round() == round && latestSnapshot.match().outcome() == null)) {
+            send(new InputState(inputSequence++, input.left(), input.right(), input.jump(), input.ranged(),
+                    input.melee(), input.examinator(), input.prone(), round));
         }
     }
 
@@ -223,6 +253,7 @@ public final class ClientConnection implements AutoCloseable {
         generation++;
         finishRequest();
         admission = null;
+        latestSnapshot = null;
         if (pendingConnection != null) {
             pendingConnection.cancel(true);
             pendingConnection = null;
@@ -317,7 +348,9 @@ public final class ClientConnection implements AutoCloseable {
             }
             if (pendingRequest instanceof CreateLobby || pendingRequest instanceof JoinLobby
                     || pendingRequest instanceof SelectCharacter && local.character() != null
-                    || pendingRequest instanceof StartGame && next == ConnectionStatus.State.CONNECTED) {
+                    || pendingRequest instanceof StartGame && next == ConnectionStatus.State.CONNECTED
+                    || pendingRequest instanceof SetRematchReady ready
+                            && state.readyGuests().contains(admission.playerId()) == ready.ready()) {
                 finishRequest();
             }
         }
@@ -325,6 +358,7 @@ public final class ClientConnection implements AutoCloseable {
         @Override
         public void onLobbyClosed(LobbyClosed closure) {
             admission = null;
+            latestSnapshot = null;
             clearRequest();
             observers.forEach(o -> o.onLobbyClosed(closure));
             request(firstPage);
@@ -362,8 +396,15 @@ public final class ClientConnection implements AutoCloseable {
 
         @Override
         public void onSnapshot(WorldSnapshot snapshot) {
-            if (phase == ConnectionStatus.State.CONNECTED) {
-                observers.forEach(o -> o.onSnapshot(snapshot));
+            if (phase != ConnectionStatus.State.CONNECTED || latestSnapshot != null
+                    && (snapshot.tick() <= latestSnapshot.tick()
+                            || snapshot.match().round() < latestSnapshot.match().round())) {
+                return;
+            }
+            latestSnapshot = snapshot;
+            observers.forEach(o -> o.onSnapshot(snapshot));
+            if (pendingRequest instanceof PlayAgain restart && snapshot.match().round() > restart.round()) {
+                finishRequest();
             }
         }
 

@@ -109,18 +109,29 @@ stateDiagram-v2
     NPC_WAVE --> FINISHED : at most 1 active player
     COOLDOWN --> FINISHED : at most 1 active player
     WAVE_WARNING --> FINISHED : at most 1 active player
-    FINISHED --> [*] : lobby closes
+    FINISHED --> POST_MATCH_STATS : 2 seconds
+    POST_MATCH_STATS --> STARTING : host requests Play Again with a ready guest
+    POST_MATCH_STATS --> [*] : lobby closes
 ```
 
 Phase durations use the 60 Hz simulation clock. At the end of each Combat tick, the controller eliminates all
 players at 100% stress or above, then counts active participants after eliminations and departures. One survivor
 wins and zero yields no winner. This result takes precedence over a pending timed or wave transition. Eliminated
 players stay in the lobby as spectators and their characters, targets, and inputs are removed from the world.
-Training enters `TrainingState` directly and uses the shared simulation with respawn and the Training console.
+`FinishedState` freezes gameplay and finalizes the outcome on entry. After 120 ticks, `PostMatchStatsState`
+continues publishing the same outcome. Training enters `TrainingState` directly and uses the shared simulation
+with respawn and the Training console.
 
-`SnapshotMapper` publishes the phase, timer, wave number, warning spawn points, bounded elimination history,
-and outcome in `WORLD_SNAPSHOT.match`. The client uses wave numbers and player UUIDs to play each timed banner
-once. The `MatchOverlayElement` uses the cached PNG art on the EDT and the spawn markers follow the arena transform.
+The lobby mediator tracks ready guests separately from confirmed builds. It accepts a restart for the current
+stats round only from the host and requires at least one connected ready guest. Once accepted, it clears readiness
+and queues the host and ready guests' confirmed builds. The existing loop installs a fresh Combat session and
+enters `StartingState`. Other guests stay connected and receive the same snapshots and results as spectators.
+Departures clear readiness, and a host departure shuts down the lobby and its loop.
+
+`SnapshotMapper` publishes the round, phase, timer, wave number, warning spawns, eliminations and outcome in
+`WORLD_SNAPSHOT.match`. Snapshot ticks keep increasing across rounds. The server drops input tagged with an
+older round. The Swing client uses the stats phase to open its stats card and clears transient presentation
+when a new round arrives. The result card and `MatchOverlayElement` share cached PNG art on the EDT.
 
 ## Corner portrait/stress HUD
 

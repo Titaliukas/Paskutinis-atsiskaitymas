@@ -237,7 +237,7 @@ class MatchControllerTest {
         double finalX = session.characters().getFirst().x();
         var outcome = match.result();
         match.handle(new InputCommand(host, 600, false, true, true, true, true, true, false));
-        advance(match, 10);
+        assertPostMatchDelay(match);
         assertEquals(finalX, session.characters().getFirst().x());
         assertSame(outcome, match.result());
     }
@@ -263,6 +263,7 @@ class MatchControllerTest {
         assertEquals(List.of(first, second), match.eliminatedPlayers().stream().map(player -> player.id()).toList());
         assertNull(match.result().winner());
         assertTrue(match.session().characters().isEmpty());
+        assertPostMatchDelay(match);
     }
 
     @Test
@@ -299,6 +300,22 @@ class MatchControllerTest {
         assertTrue(match.eliminatedPlayers().isEmpty());
         assertNull(match.result());
         assertEquals(MatchPhase.TRAINING, match.phase());
+    }
+
+    private static void assertPostMatchDelay(MatchController match) {
+        var outcome = match.result();
+        assertEquals(2, match.remainingPhaseSeconds());
+        advance(match, 2 * GameConstants.TICK_RATE - 1);
+        assertEquals(MatchPhase.FINISHED, match.phase());
+        assertEquals(GameConstants.TICK_SECONDS, match.remainingPhaseSeconds());
+        assertSame(outcome, match.result());
+        advance(match, 1);
+        assertEquals(MatchPhase.POST_MATCH_STATS, match.phase());
+        assertEquals(0, match.remainingPhaseSeconds());
+        assertSame(outcome, match.result());
+        advance(match, 2 * GameConstants.TICK_RATE);
+        assertEquals(MatchPhase.POST_MATCH_STATS, match.phase());
+        assertSame(outcome, match.result());
     }
 
     private static GameSession trainingSession() {

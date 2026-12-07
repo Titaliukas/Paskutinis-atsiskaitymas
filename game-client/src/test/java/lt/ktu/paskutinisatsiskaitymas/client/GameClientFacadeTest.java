@@ -20,6 +20,8 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.StatAllocation;
 import lt.ktu.paskutinisatsiskaitymas.protocol.Welcome;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyState;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyMember;
+import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot;
+import lt.ktu.paskutinisatsiskaitymas.protocol.PlayAgain;
 import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -185,6 +187,58 @@ class GameClientFacadeTest {
         } finally {
             edt(facade::close);
         }
+    }
+
+    @Test
+    void rematchKeepsAdmissionAndOnlyPublishesCurrentRoundSnapshotsAndInputs() throws Exception {
+        GameClientFacade facade = new GameClientFacade();
+        try (FacadeWebSocketPeer peer = new FacadeWebSocketPeer()) {
+            Events events = new Events(facade);
+            List<WorldSnapshot> snapshots = new ArrayList<>();
+            edt(() -> {
+                facade.addObserver(events);
+                facade.addObserver(new ClientEvents() {
+                    @Override
+                    public void onSnapshot(WorldSnapshot world) {
+                        assertTrue(SwingUtilities.isEventDispatchThread());
+                        snapshots.add(world);
+                    }
+                });
+            });
+            openBrowser(facade, peer);
+            Welcome welcome = admit(facade, peer, events, "Host");
+            SelectCharacter selected = submit(facade, peer);
+            var outcome = new MatchSnapshot.Outcome(new MatchSnapshot.Participant(welcome.playerId(), welcome.nickname()));
+            var stats = new MatchSnapshot(MatchSnapshot.Phase.POST_MATCH_STATS, 0, 3, List.of(), List.of(), outcome);
+            var next = new MatchSnapshot(MatchSnapshot.Phase.STARTING, 2, 0, List.of(), List.of(), null, 1);
+            WorldSnapshot statsWorld = combatSnapshot(120, stats);
+            WorldSnapshot nextWorld = combatSnapshot(122, next);
+            peer.send(state(welcome, selected.character(), LobbyState.Phase.RUNNING));
+            peer.send(statsWorld);
+            assertEquals(statsWorld, events.snapshot.get(5, TimeUnit.SECONDS));
+            edt(() -> facade.playAgain(0));
+            assertEquals(new PlayAgain(0), peer.received.poll(5, TimeUnit.SECONDS));
+
+            peer.send(nextWorld);
+            peer.send(combatSnapshot(124, stats));
+            peer.send(new GameEventMessage("TEST", "After the stale result"));
+            events.notification.get(5, TimeUnit.SECONDS);
+            edt(() -> {
+                assertEquals(List.of(statsWorld, nextWorld), snapshots);
+                assertEquals(1, events.gameplay.stream().filter("joined"::equals).count());
+                facade.sendInput(new PlayerInput(true, false, false, false, false, false, false), 0);
+                facade.sendInput(PlayerInput.NONE, 1);
+            });
+            assertEquals(new InputState(0, false, false, false, false, false, false, false, 1),
+                    peer.received.poll(5, TimeUnit.SECONDS));
+        } finally {
+            edt(facade::close);
+        }
+    }
+
+    private static WorldSnapshot combatSnapshot(long tick, MatchSnapshot match) {
+        return new WorldSnapshot(tick, new ArenaSnapshot("combat", 960, 540, List.of()),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), match);
     }
 
     @Test

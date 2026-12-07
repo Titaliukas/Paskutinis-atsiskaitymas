@@ -6,10 +6,17 @@ final class FinishedState implements MatchState {
     FinishedState(MatchController.Result outcome) { this.outcome = outcome; }
 
     @Override
-    public void enter(MatchController match) { match.finish(outcome); }
+    public void enter(MatchController match) {
+        match.finish(outcome);
+        match.startPhaseTimer(2);
+    }
 
     @Override
-    public void advance(MatchController match, double seconds) { }
+    public void advance(MatchController match, double seconds) {
+        if (match.phaseTimerElapsed(seconds)) {
+            match.requestState(new PostMatchStatsState());
+        }
+    }
 
     @Override
     public MatchPhase phase() { return MatchPhase.FINISHED; }

@@ -19,7 +19,6 @@ import java.util.Random;
 import java.util.UUID;
 import javax.swing.JPanel;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ItemSnapshot;
-import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot.Phase;
 import lt.ktu.paskutinisatsiskaitymas.protocol.NPCSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.PlayerSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ProjectileSnapshot;
@@ -128,9 +127,14 @@ final class GamePanel extends JPanel {
         repaint();
     }
 
-    void setSnapshot(WorldSnapshot value) {
-        if (snapshot != null && value.tick() < snapshot.tick()) {
-            return;
+    boolean setSnapshot(WorldSnapshot value) {
+        if (snapshot != null) {
+            if (value.tick() < snapshot.tick() || value.match().round() < snapshot.match().round()) {
+                return false;
+            }
+            if (value.match().round() > snapshot.match().round()) {
+                clearPresentation();
+            }
         }
         if (!particleStats.running()) {
             particleStats.start();
@@ -148,6 +152,7 @@ final class GamePanel extends JPanel {
             notificationTimer.start();
         }
         repaint();
+        return true;
     }
 
     boolean presentationRunning() { return notificationTimer.isRunning(); }
@@ -157,6 +162,12 @@ final class GamePanel extends JPanel {
             statsSink.publish(particleStats.finish(
                     Map.of(ParticleStats.PARTICLE_CAP, String.valueOf(ParticleSystem.DEFAULT_MAX_PARTICLES))));
         }
+        clearPresentation();
+        localPlayerId = null;
+        repaint();
+    }
+
+    private void clearPresentation() {
         snapshot = null;
         interpolator.clear();
         matchPresentation.clear();
@@ -167,9 +178,7 @@ final class GamePanel extends JPanel {
         lastParticleNanos = 0;
         facingRight.clear();
         notificationTimer.stop();
-        localPlayerId = null;
         notification = null;
-        repaint();
     }
 
     @Override
@@ -250,7 +259,7 @@ final class GamePanel extends JPanel {
             } finally {
                 effects.dispose();
             }
-            String message = view.match().phase() == Phase.FINISHED ? null : notification;
+            String message = view.match().outcome() != null ? null : notification;
             hud.draw(g, new HudContext(getWidth(), getHeight(), view, localPlayerId, message, assets,
                     matchPresentation.banner()));
         } finally {

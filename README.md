@@ -9,7 +9,8 @@ side passage) or **Training** (stadium background, ground and two moving platfor
 character/stat selection, combat, items, stress and respawn. Players create or join independent four-player
 rooms from a browser or by code, then choose and confirm a character. The host starts the game; starting closes entry, including
 reconnects. If the host leaves, the lobby closes for everyone. Combat runs recurring NPC waves and ends when at
-most one active player remains. Combat and Training rooms can run on the same server. See [Builder and arenas](docs/builder-arenas.md) for the
+most one active player remains. Combat shows the result for two simulation seconds, then opens match stats
+and host-controlled rematches. Combat and Training rooms can run on the same server. See [Builder and arenas](docs/builder-arenas.md) for the
 UML mapping, coordinates and verification.
 
 ## Stack and architecture
@@ -156,7 +157,23 @@ See [Mediator and lobbies](docs/mediator-lobbies.md).
    press. With both players standing at their spawns, press **L** on each client when **FIGHT** appears. The two
    Examinators can clear the wave. Watch the five-second cooldown, two-second warning, then wave 2.
 3. Either player becomes a spectator at 100% stress. If Bob leaves with only Alice still in the arena, Alice sees
-   the victory banner with her nickname. The result stays visible until Alice leaves the room.
+   the victory banner with her nickname. After two seconds of simulation time, connected members see match stats.
+
+### Reproduce a three-client Combat rematch
+
+1. Run the server and the Alice and Bob clients as above. Open a third terminal with Java 25 and run
+   `java -jar game-client/target/game-client.jar ws://localhost:8080/game Casey`.
+2. Have Alice create a **Combat** room and Bob and Casey join it. Choose **Vacijus** for Alice and confirm all
+   three builds. Alice clicks **Start game**.
+3. When wave 1 begins, move Bob and Casey to Alice's left on the ground and have them stand still. Turn Alice
+   left and tap **J** repeatedly, allowing time between shots, until both guests reach 100% stress. All three
+   clients should see the result and then the stats card. Keep all clients in the room.
+4. Have Bob click **Ready** and keep Casey unready. Alice should see **Ready guests · 1**. Alice clicks
+   **Play Again**. Alice and Bob spawn with their original builds. Casey watches the round and receives the
+   same snapshots, with a spectator badge and no character to control.
+5. Finish that round. This time have Casey click **Ready** and keep Bob unready. Alice clicks **Play Again**,
+   and Casey now spawns with the previously confirmed build. To close the room for all three clients, have
+   Alice open **Settings** and leave the room.
 
 In a running **Training** game, press `/` or click **/ Console** to open the console. Press Enter to run a
 command and Esc to return to the game. Each player can change their own character.
@@ -447,10 +464,14 @@ The `/game` endpoint accepts JSON text messages with explicit stable types:
 - `JOIN_LOBBY`: reserve a guest slot with a nickname and a six-character code.
 - `WELCOME`: returns connection UUID, assigned player UUID, slot, and nickname.
 - `SELECT_CHARACTER`: confirms the chosen character and integer health, speed, and jump percentages.
-- `LOBBY_STATE`: publishes code, arena, host ID, game phase and roster. A null character means the member is still choosing.
+- `LOBBY_STATE` publishes code, arena, host ID, lobby phase, and roster. A null character means the member is
+  still choosing. `readyGuests` lists the IDs of connected guests who are ready for a Combat rematch.
 - `START_GAME`: locks admission and starts Combat with two to four confirmed players, or Training with one to four.
 - `LEAVE_LOBBY` / `LOBBY_CLOSED`: leave or acknowledge closure and return to the browser over the same connection.
-- `INPUT`: sends a monotonically sequenced complete left/right/jump/ranged/melee/examinator/prone state, never position or velocity.
+- `SET_REMATCH_READY` sets a guest's ready flag during Combat stats. `PLAY_AGAIN` requests a new round as host.
+  Both name the completed round. The server requires at least one ready guest and clears readiness on acceptance.
+- `INPUT` sends the round number and a monotonically sequenced complete left/right/jump/ranged/melee/examinator/prone
+  state.
 - `WORLD_SNAPSHOT`: broadcasts validated `arenaType` (`combat` or `training`), arena/platform geometry, players (including health, character choice, stress and `slowed`/`prone`), items,
   NPC geometry/activity/facing/attack sequences and `stunned`, player `attacks`, and NPC `projectiles`
   at 30 Hz. Each NPC projectile
@@ -458,9 +479,10 @@ The `/game` endpoint accepts JSON text messages with explicit stable types:
   velocity and `returning` flag. Client and server must use this same snapshot format; older snapshots
   missing these fields are rejected.
 - `WORLD_SNAPSHOT.examinators`: per-owner drone phase/position/emitter/aim/cooldown, simulation time, and individually sequenced 0.2-second pre-hit laser feedback. These are separate from ordinary RANGED/MELEE attacks.
-- `WORLD_SNAPSHOT.match`: the phase, remaining simulation seconds, wave number, upcoming spawn positions during
-  the warning, and eliminated player IDs and nicknames. An unfinished match has `outcome: null`. A finished
-  match carries an `outcome` object with a winner or with `winner: null`.
+- `WORLD_SNAPSHOT.match` carries the round number, phase, remaining simulation seconds, wave number, upcoming
+  warning spawns, and eliminated player IDs and nicknames. `FINISHED` and `POST_MATCH_STATS` carry the same
+  `outcome` object, with `winner: null` for a no-winner result. Other phases have `outcome: null`. The
+  snapshot tick increases across rounds in the same lobby.
 - `PING`/`PONG`: application-level liveness round trip.
 - `ERROR`: reports malformed input, wrong direction, missing handshake, capacity, or queue pressure.
 

@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -15,6 +16,8 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import lt.ktu.paskutinisatsiskaitymas.domain.GameConstants;
 import lt.ktu.paskutinisatsiskaitymas.protocol.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -127,6 +130,8 @@ class GameWebSocketServerTest {
         WorldSnapshot snapshot = peer.receive(WorldSnapshot.class, value -> value.players().size() == 1);
         assertEquals("training", snapshot.arena().arenaType());
         assertEquals(MatchSnapshot.Phase.TRAINING, snapshot.match().phase());
+        peer.send(new PlayAgain(0));
+        assertEquals("REMATCH_UNAVAILABLE", peer.receive(ErrorMessage.class, value -> true).code());
         assertEquals(new PlatformSnapshot(0, 448, 960, 92), snapshot.arena().platforms().getFirst());
         assertEquals(3, snapshot.arena().platforms().size());
         WorldSnapshot later = peer.receive(WorldSnapshot.class, value -> value.tick() > snapshot.tick()
@@ -190,6 +195,145 @@ class GameWebSocketServerTest {
         assertTrue(finished.match().eliminations().isEmpty());
         WorldSnapshot later = first.receive(WorldSnapshot.class, value -> value.tick() > finished.tick());
         assertEquals(finished.match().outcome(), later.match().outcome());
+    }
+
+    @Test
+    @Timeout(35)
+    void threeClientsCanReplayWithSpectatorsAndReadinessFollowsConnectedGuests() throws Exception {
+        Peer first = connect("/game");
+        Peer second = connect("/game");
+        Peer third = connect("/game");
+        admit(first, new CreateLobby("Host"), new SelectCharacter("VACIJUS", StatAllocation.DEFAULT));
+        Welcome hostId = first.receive(Welcome.class, value -> true);
+        admit(second, new CreateLobby("Ready guest"),
+                new SelectCharacter("GOGIS", new StatAllocation(125, 100, 75)));
+        Welcome guestId = second.receive(Welcome.class, value -> true);
+        admit(third, new CreateLobby("Later player"),
+                new SelectCharacter("JURGELINIS", new StatAllocation(75, 125, 100)));
+        Welcome spectatorId = third.receive(Welcome.class, value -> true);
+        startGame();
+        WorldSnapshot initialWave = first.receive(WorldSnapshot.class,
+                value -> value.match().phase() == MatchSnapshot.Phase.NPC_WAVE);
+        assertEquals(3, initialWave.players().size());
+        WorldSnapshot result = winCombatRound(first, initialWave, hostId, second, guestId, 8);
+        WorldSnapshot stats = awaitStats(first, result);
+        assertEquals(Set.of(guestId.playerId(), spectatorId.playerId()),
+                stats.match().eliminations().stream().map(MatchSnapshot.Participant::playerId)
+                        .collect(Collectors.toSet()));
+        assertEquals(stats, second.receive(WorldSnapshot.class, value -> value.tick() == stats.tick()));
+        assertEquals(stats, third.receive(WorldSnapshot.class, value -> value.tick() == stats.tick()));
+
+        first.send(new PlayAgain(0));
+        assertEquals("GUEST_READY_REQUIRED", first.receive(ErrorMessage.class, value -> true).code());
+        second.send(new SetRematchReady(0, true));
+        awaitReady(first, guestId.playerId());
+        second.send(new PlayAgain(0));
+        assertEquals("HOST_REQUIRED", second.receive(ErrorMessage.class, value -> true).code());
+        WorldSnapshot stillStats = first.receive(WorldSnapshot.class, value -> value.tick() >= stats.tick() + 10);
+        assertEquals(stats.match(), stillStats.match(), "Ready alone must keep showing the same result");
+        second.send(new SetRematchReady(0, false));
+        awaitReady(first);
+        first.send(new PlayAgain(0));
+        assertEquals("GUEST_READY_REQUIRED", first.receive(ErrorMessage.class, value -> true).code());
+        second.send(new SetRematchReady(0, true));
+        awaitReady(first, guestId.playerId());
+
+        first.send(new PlayAgain(0));
+        first.send(new PlayAgain(0));
+        LobbyState reset = awaitReady(first);
+        assertEquals(first.code.get(), reset.code());
+        assertEquals(3, reset.members().size());
+        assertEquals("REMATCH_UNAVAILABLE", first.receive(ErrorMessage.class, value -> true).code());
+        WorldSnapshot next = first.receive(WorldSnapshot.class, value -> value.match().round() == 1);
+        assertEquals(MatchSnapshot.Phase.STARTING, next.match().phase());
+        assertTrue(next.tick() > stillStats.tick());
+        assertEquals(List.of(hostId.playerId(), guestId.playerId()), playerIds(next));
+        assertEquals(125, player(next, guestId).health());
+        assertEquals("GOGIS", player(next, guestId).character());
+        assertEquals(0, player(next, guestId).stressLevel());
+        assertEquals(0, next.match().waveNumber());
+        assertNull(next.match().outcome());
+        assertTrue(next.match().eliminations().isEmpty());
+        assertTrue(next.npcs().isEmpty());
+        assertTrue(next.items().isEmpty());
+        assertTrue(next.attacks().isEmpty());
+        assertTrue(next.projectiles().isEmpty());
+        assertEquals(next, third.receive(WorldSnapshot.class, value -> value.tick() == next.tick()));
+
+        first.send(new InputState(900, true, false, true, true, true, true, true, 0));
+        third.send(new InputState(901, true, false, true, true, true, true, true, 1));
+        WorldSnapshot nextWave = first.receive(WorldSnapshot.class,
+                value -> value.match().phase() == MatchSnapshot.Phase.NPC_WAVE);
+        WorldSnapshot afterOldInput = first.receive(WorldSnapshot.class, value -> value.tick() >= nextWave.tick() + 12);
+        assertEquals(player(next, hostId).x(), player(afterOldInput, hostId).x());
+        assertTrue(afterOldInput.attacks().isEmpty());
+        assertEquals(List.of(hostId.playerId(), guestId.playerId()), playerIds(afterOldInput));
+        WorldSnapshot nextResult = winCombatRound(first, afterOldInput, hostId, second, guestId, 4);
+        WorldSnapshot nextStats = awaitStats(first, nextResult);
+        assertEquals(new MatchSnapshot.Participant(hostId.playerId(), hostId.nickname()), nextStats.match().outcome().winner());
+        assertEquals(nextStats, third.receive(WorldSnapshot.class, value -> value.tick() == nextStats.tick()));
+
+        second.send(new SetRematchReady(1, true));
+        awaitReady(first, guestId.playerId());
+        second.send(new LeaveLobby());
+        second.receive(LobbyClosed.class, value -> true);
+        assertEquals(2, awaitReady(first).members().size());
+        first.send(new PlayAgain(1));
+        assertEquals("GUEST_READY_REQUIRED", first.receive(ErrorMessage.class, value -> true).code());
+        third.send(new SetRematchReady(1, true));
+        awaitReady(first, spectatorId.playerId());
+        first.send(new PlayAgain(0));
+        assertEquals("REMATCH_UNAVAILABLE", first.receive(ErrorMessage.class, value -> true).code());
+        first.send(new PlayAgain(1));
+        WorldSnapshot later = third.receive(WorldSnapshot.class, value -> value.match().round() == 2);
+        assertEquals(List.of(hostId.playerId(), spectatorId.playerId()), playerIds(later));
+        assertEquals(75, player(later, spectatorId).health());
+        assertEquals("JURGELINIS", player(later, spectatorId).character());
+
+        first.send(new LeaveLobby());
+        assertTrue(third.receive(LobbyClosed.class, value -> true).reason().contains("host left"));
+    }
+
+    private static List<UUID> playerIds(WorldSnapshot snapshot) {
+        return snapshot.players().stream().map(PlayerSnapshot::playerId).toList();
+    }
+
+    private static LobbyState awaitReady(Peer peer, UUID... guestIds) throws Exception {
+        return peer.receive(LobbyState.class, state -> state.readyGuests().equals(List.of(guestIds)));
+    }
+
+    private static WorldSnapshot awaitStats(Peer peer, WorldSnapshot result) throws Exception {
+        WorldSnapshot stats = peer.receive(WorldSnapshot.class,
+                value -> value.match().phase() == MatchSnapshot.Phase.POST_MATCH_STATS);
+        assertEquals(2 * GameConstants.TICK_RATE, stats.tick() - result.tick());
+        assertEquals(result.match().outcome(), stats.match().outcome());
+        assertEquals(result.match().waveNumber(), stats.match().waveNumber());
+        return stats;
+    }
+
+    private static WorldSnapshot winCombatRound(Peer host, WorldSnapshot wave, Welcome hostId, Peer guest,
+            Welcome guestId, int shots) throws Exception {
+        long round = wave.match().round();
+        guest.send(new InputState(0, false, true, false, false, false, false, false, round));
+        host.send(new InputState(0, true, false, false, false, false, false, false, round));
+        host.receive(WorldSnapshot.class, value -> player(value, hostId).velocityX() < 0);
+        host.send(new InputState(1, false, false, false, false, false, false, false, round));
+        host.receive(WorldSnapshot.class, value -> player(value, guestId).x() < 35);
+        guest.send(new InputState(1, false, false, false, false, false, false, false, round));
+        host.receive(WorldSnapshot.class, value -> player(value, guestId).velocityX() == 0);
+        for (int shot = 0; shot < shots; shot++) {
+            long sequence = 2L + 2L * shot;
+            host.send(new InputState(sequence, false, false, false, true, false, false, false, round));
+            host.send(new InputState(sequence + 1, false, false, false, false, false, false, false, round));
+            if (shot + 1 < shots) {
+                var fired = host.receive(WorldSnapshot.class, value -> value.attacks().stream()
+                        .anyMatch(attack -> attack.sourceId().equals(hostId.playerId())));
+                long afterCooldown = fired.tick() + (long) Math.ceil(
+                        GameConstants.RANGED_COOLDOWN_SECONDS * GameConstants.TICK_RATE);
+                host.receive(WorldSnapshot.class, value -> value.tick() >= afterCooldown);
+            }
+        }
+        return host.receive(WorldSnapshot.class, value -> value.match().phase() == MatchSnapshot.Phase.FINISHED);
     }
 
     @Test

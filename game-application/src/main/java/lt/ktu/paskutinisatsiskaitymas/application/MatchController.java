@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
 import lt.ktu.paskutinisatsiskaitymas.domain.ArenaType;
 import lt.ktu.paskutinisatsiskaitymas.domain.AttackType;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameConstants;
@@ -18,17 +19,25 @@ import lt.ktu.paskutinisatsiskaitymas.domain.Player;
  */
 public final class MatchController {
     private static final double ELIMINATION_STRESS_PERCENT = 100;
-    private final GameSession session;
+    private GameSession session;
+    private final Consumer<GameSession> configureSession;
     private final Map<UUID, InputTracker> inputByPlayer = new HashMap<>();
     private final List<Player> eliminatedPlayers = new ArrayList<>();
     private MatchState currentState;
     private MatchState requestedState;
     private double remainingPhaseTicks;
     private int waveNumber;
+    private long round;
     private Result result;
 
     public MatchController(GameSession session) {
+        this(session, ignored -> { });
+    }
+
+    public MatchController(GameSession session, Consumer<GameSession> configureSession) {
         this.session = Objects.requireNonNull(session, "session");
+        this.configureSession = Objects.requireNonNull(configureSession, "configureSession");
+        configureSession.accept(session);
         changeState(session.arena().type() == ArenaType.TRAINING ? new TrainingState() : new StartingState());
     }
 
@@ -41,6 +50,8 @@ public final class MatchController {
     public double remainingPhaseSeconds() { return remainingPhaseTicks / GameConstants.TICK_RATE; }
 
     public int waveNumber() { return waveNumber; }
+
+    public long round() { return round; }
 
     public List<Player> eliminatedPlayers() { return List.copyOf(eliminatedPlayers); }
 
@@ -56,21 +67,39 @@ public final class MatchController {
     void handle(GameCommand command, boolean acceptJumpEdge, boolean acceptCombatEdges) {
         Objects.requireNonNull(command, "command");
         if (command instanceof JoinPlayerCommand join) {
-            session.addPlayer(new Player(join.playerId(), join.nickname()), join.slot(), join.characterType(),
-                    join.build());
-            inputByPlayer.put(join.playerId(), new InputTracker());
+            addPlayer(join);
         } else if (command instanceof LeavePlayerCommand leave) {
             session.removePlayer(leave.playerId());
             inputByPlayer.remove(leave.playerId());
         } else if (command instanceof InputCommand input) {
             InputTracker tracker = inputByPlayer.get(input.playerId());
-            if (tracker != null && phase() != MatchPhase.FINISHED) {
+            if (tracker != null && result == null && input.round() == round) {
                 tracker.update(input, acceptJumpEdge && phase().allowsJump(),
                         acceptCombatEdges && phase().allowsCombat());
             }
         } else if (command instanceof TrainingConsoleCommand console) {
             console.reply().accept(evaluateConsole(console));
+        } else if (command instanceof RestartMatchCommand restart
+                && phase() == MatchPhase.POST_MATCH_STATS && restart.round() == round) {
+            startNextRound(restart.players());
         }
+    }
+
+    private void addPlayer(JoinPlayerCommand join) {
+        session.addPlayer(new Player(join.playerId(), join.nickname()), join.slot(), join.characterType(), join.build());
+        inputByPlayer.put(join.playerId(), new InputTracker());
+    }
+
+    private void startNextRound(List<JoinPlayerCommand> players) {
+        session = session.freshCombatRound();
+        configureSession.accept(session);
+        inputByPlayer.clear();
+        eliminatedPlayers.clear();
+        waveNumber = 0;
+        result = null;
+        round++;
+        changeState(new StartingState());
+        players.forEach(this::addPlayer);
     }
 
     private TrainingConsoleCommand.Result evaluateConsole(TrainingConsoleCommand console) {

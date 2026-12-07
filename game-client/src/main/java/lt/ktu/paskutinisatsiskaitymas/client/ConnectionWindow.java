@@ -33,6 +33,7 @@ import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyState;
 import lt.ktu.paskutinisatsiskaitymas.protocol.LobbyList;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ErrorMessage;
 import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
+import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot;
 
 /** EDT-only window: top bar, one screen per connection phase, and a settings layer on the glass pane. */
 final class ConnectionWindow extends JFrame {
@@ -50,6 +51,11 @@ final class ConnectionWindow extends JFrame {
     private final ConnectionScreen connectionScreen;
     private final SettingsOverlay settings;
     private UUID localPlayerId;
+    private LobbyState lobby;
+    private MatchSnapshot match;
+    private long controlRound = -1;
+    private final PostMatchStatsPanel statsPanel = new PostMatchStatsPanel(
+            ready -> facade.setRematchReady(match.round(), ready), () -> facade.playAgain(match.round()));
     private ConnectionStatus.State phase = ConnectionStatus.State.DISCONNECTED;
     private boolean busy;
     private final GamePanel gamePanel = new GamePanel(ParticleStatsSink.consoleAndCsv());
@@ -87,7 +93,12 @@ final class ConnectionWindow extends JFrame {
             @Override
             public void onLobbyState(LobbyState state) {
                 roomHeader.showRoom(state, localPlayerId);
-                lobbyPanel.showLobby(state, localPlayerId);
+                lobby = state;
+                if (statsPanel.isVisible()) {
+                    statsPanel.showReadiness(state, localPlayerId);
+                } else if (state.phase() == LobbyState.Phase.WAITING) {
+                    lobbyPanel.showLobby(state, localPlayerId);
+                }
             }
 
             @Override
@@ -111,8 +122,7 @@ final class ConnectionWindow extends JFrame {
 
             @Override
             public void onSnapshot(WorldSnapshot snapshot) {
-                gamePanel.setSnapshot(snapshot);
-                consoleButton.setVisible(ArenaId.TRAINING.id().equals(snapshot.arena().arenaType()));
+                showSnapshot(snapshot);
             }
 
             @Override
@@ -184,6 +194,7 @@ final class ConnectionWindow extends JFrame {
             }
         });
         screens.add(gamePanel, "game");
+        screens.add(statsPanel, "stats");
         screens.add(lobbyPanel, "lobby");
         screens.setOpaque(false);
         content.add(screens, BorderLayout.CENTER);
@@ -319,6 +330,7 @@ final class ConnectionWindow extends JFrame {
         backdrop.setGlow(phase == ConnectionStatus.State.BROWSING);
         rooms.setBusy(busy);
         lobbyPanel.setBusy(busy);
+        statsPanel.setBusy(busy);
         characterPicker.setEnabled(choosing && !busy);
         confirm.setEnabled(choosing && !busy);
         updateUndoSelection();
@@ -364,7 +376,7 @@ final class ConnectionWindow extends JFrame {
     private void restoreFocus() {
         if (trainingConsole.isVisible()) {
             trainingConsole.focusCommand();
-        } else if (phase == ConnectionStatus.State.CONNECTED) {
+        } else if (phase == ConnectionStatus.State.CONNECTED && !statsPanel.isVisible()) {
             gamePanel.requestFocusInWindow();
         }
     }
@@ -436,7 +448,41 @@ final class ConnectionWindow extends JFrame {
         gamePanel.requestFocusInWindow();
     }
 
+    private void showSnapshot(WorldSnapshot snapshot) {
+        if (!gamePanel.setSnapshot(snapshot)) {
+            return;
+        }
+        MatchSnapshot previousMatch = match;
+        match = snapshot.match();
+        long nextControlRound = match.outcome() == null
+                && snapshot.players().stream().anyMatch(player -> player.playerId().equals(localPlayerId))
+                ? match.round() : -1;
+        if (nextControlRound != controlRound) {
+            controlRound = -1;
+            input.reset();
+            controlRound = nextControlRound;
+        }
+        consoleButton.setVisible(ArenaId.TRAINING.id().equals(snapshot.arena().arenaType()));
+
+        if (match.phase() == MatchSnapshot.Phase.POST_MATCH_STATS) {
+            if (!statsPanel.isVisible() || previousMatch.round() != match.round()) {
+                statsPanel.showResult(match, localPlayerId);
+                statsPanel.showReadiness(lobby, localPlayerId);
+                screenLayout.show(screens, "stats");
+            }
+        } else if (statsPanel.isVisible()) {
+            screenLayout.show(screens, "game");
+            status.setText((controlRound >= 0 ? "Playing in lobby " : "Spectating in lobby ") + lobby.code());
+            if (!settings.isOpen()) {
+                gamePanel.requestFocusInWindow();
+            }
+        }
+    }
+
     private void clearGame() {
+        lobby = null;
+        match = null;
+        controlRound = -1;
         trainingConsole.setVisible(false);
         trainingConsole.clear();
         consoleButton.setVisible(false);
@@ -445,8 +491,8 @@ final class ConnectionWindow extends JFrame {
     }
 
     private void sendGameplayInput(PlayerInput state) {
-        if (!trainingConsole.isVisible() && !settings.isOpen()) {
-            facade.sendInput(state);
+        if (controlRound >= 0 && !trainingConsole.isVisible() && !settings.isOpen()) {
+            facade.sendInput(state, controlRound);
         }
     }
 

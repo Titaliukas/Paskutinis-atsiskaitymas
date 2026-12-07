@@ -6,8 +6,13 @@ import java.util.UUID;
 
 /** Presentation fields for the current match, independent of the simulation. */
 public record MatchSnapshot(Phase phase, double remainingSeconds, int waveNumber, List<SpawnPoint> upcomingSpawns,
-        List<Participant> eliminations, Outcome outcome) {
-    public enum Phase { STARTING, COUNTDOWN, NPC_WAVE, COOLDOWN, WAVE_WARNING, FINISHED, TRAINING }
+        List<Participant> eliminations, Outcome outcome, long round) {
+    public enum Phase { STARTING, COUNTDOWN, NPC_WAVE, COOLDOWN, WAVE_WARNING, FINISHED, POST_MATCH_STATS, TRAINING }
+
+    public MatchSnapshot(Phase phase, double remainingSeconds, int waveNumber, List<SpawnPoint> upcomingSpawns,
+            List<Participant> eliminations, Outcome outcome) {
+        this(phase, remainingSeconds, waveNumber, upcomingSpawns, eliminations, outcome, 0);
+    }
 
     public MatchSnapshot {
         Objects.requireNonNull(phase, "phase");
@@ -15,11 +20,12 @@ public record MatchSnapshot(Phase phase, double remainingSeconds, int waveNumber
         upcomingSpawns = List.copyOf(upcomingSpawns);
         eliminations = List.copyOf(eliminations);
         boolean timed = switch (phase) {
-            case STARTING, COUNTDOWN, COOLDOWN, WAVE_WARNING -> true;
+            case STARTING, COUNTDOWN, COOLDOWN, WAVE_WARNING, FINISHED -> true;
             default -> false;
         };
-        if ((timed ? remainingSeconds <= 0 : remainingSeconds != 0) || waveNumber < 0
-                || (phase == Phase.FINISHED) != (outcome != null)
+        boolean hasResult = phase == Phase.FINISHED || phase == Phase.POST_MATCH_STATS;
+        if ((timed ? remainingSeconds <= 0 : remainingSeconds != 0) || waveNumber < 0 || round < 0
+                || hasResult != (outcome != null)
                 || phase != Phase.WAVE_WARNING && !upcomingSpawns.isEmpty()
                 || eliminations.size() > 4 || eliminations.stream().map(Participant::playerId).distinct().count()
                         != eliminations.size()) {

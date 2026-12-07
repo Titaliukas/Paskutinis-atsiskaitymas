@@ -39,8 +39,6 @@ final class GameRuntime implements AutoCloseable {
         thread.setDaemon(false);
         return thread;
     });
-    private final StatsObserver stats = new StatsObserver();
-
 
     GameRuntime(Consumer<WorldSnapshot> broadcaster, Consumer<GameEventMessage> eventBroadcaster, Arena arena) {
         this.broadcaster = Objects.requireNonNull(broadcaster, "broadcaster");
@@ -52,15 +50,14 @@ final class GameRuntime implements AutoCloseable {
         UUID sessionId = UUID.randomUUID();
         var session = arena.type() == ArenaType.COMBAT ? GameSession.awaitingNpcWave(sessionId, arena)
                 : new GameSession(sessionId, arena);
-        match = new MatchController(session);
+        match = new MatchController(session, this::subscribeToEvents);
         loop = new AuthoritativeGameLoop(commands, match);
-        match.session().subscribe(new EventLogObserver());
-        match.session().subscribe(stats);
-        match.session().subscribe(new ClientNotificationObserver(eventBroadcaster));
     }
 
-    StatsObserver stats() {
-        return stats;
+    private void subscribeToEvents(GameSession session) {
+        session.subscribe(new EventLogObserver());
+        session.subscribe(new StatsObserver());
+        session.subscribe(new ClientNotificationObserver(eventBroadcaster));
     }
 
     BoundedCommandQueue<GameCommand> commands() {
