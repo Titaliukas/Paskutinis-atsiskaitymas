@@ -3,12 +3,14 @@ package lt.ktu.paskutinisatsiskaitymas.server;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameConstants;
 import lt.ktu.paskutinisatsiskaitymas.application.MatchController;
 import lt.ktu.paskutinisatsiskaitymas.application.MatchPhase;
+import lt.ktu.paskutinisatsiskaitymas.domain.GameCharacterState;
 import lt.ktu.paskutinisatsiskaitymas.domain.Player;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.SidePassageSnapshot;
 import java.util.Locale;
 import java.util.List;
 import lt.ktu.paskutinisatsiskaitymas.protocol.AttackSnapshot;
+import lt.ktu.paskutinisatsiskaitymas.protocol.AttackStartSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.PlatformSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.PlayerSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.WorldSnapshot;
@@ -36,7 +38,8 @@ final class SnapshotMapper {
                         character.x(), character.y(), GameConstants.PLAYER_WIDTH,
                         GameConstants.PLAYER_HEIGHT, character.grounded(), character.shielded(),
                         character.velocityX(), character.health(), character.maxHealth(),
-                        character.stressLevel(), character.characterType().name(), character.slowed(), character.prone()))
+                        character.stressLevel(), character.characterType().name(), character.slowed(), character.prone(),
+                        attackStart(character.lastAttack())))
                 .toList();
         var items = session.activeItems().stream()
                 .map(item -> new ItemSnapshot(item.id(), item.type().name(),
@@ -72,6 +75,10 @@ final class SnapshotMapper {
                 match.waveNumber(), upcomingSpawns, match.eliminatedPlayers().stream().map(SnapshotMapper::participant)
                         .toList(), outcome, match.round());
         return new WorldSnapshot(tick, arena, players, items, npcs, attacks, projectiles, examinators, state);
+    }
+
+    private static AttackStartSnapshot attackStart(GameCharacterState.AttackStart attack) {
+        return attack == null ? null : new AttackStartSnapshot(attack.id(), attack.type().name(), attack.direction());
     }
 
     private static MatchSnapshot.Participant participant(Player player) {

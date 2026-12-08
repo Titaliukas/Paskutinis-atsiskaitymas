@@ -35,6 +35,7 @@ public final class GameCharacter implements PlatformPassenger, AutoTarget {
     private double knockbackX;
     private double rangedCooldownRemaining;
     private double meleeCooldownRemaining;
+    private GameCharacterState.AttackStart lastAttack;
 
     GameCharacter(UUID id, Player player, int slot, Position spawn, boolean grounded, CharacterType characterType) {
         this(id, player, slot, spawn, grounded, characterType, CharacterBuild.DEFAULT);
@@ -240,6 +241,10 @@ public final class GameCharacter implements PlatformPassenger, AutoTarget {
         return true;
     }
 
+    void recordAttackStart(Attack attack, AttackType type) {
+        lastAttack = new GameCharacterState.AttackStart(attack.id(), type, attack.direction());
+    }
+
     void setTrainingStat(TrainingStat stat, int percent) {
         switch (stat) {
             case HEALTH -> {
@@ -266,6 +271,7 @@ public final class GameCharacter implements PlatformPassenger, AutoTarget {
     private void respawn() {
         respawnSequence++;
         prone = false;
+        lastAttack = null;
         health = maxHealth;
         x = spawn.x();
         y = spawn.y();
@@ -305,7 +311,7 @@ public final class GameCharacter implements PlatformPassenger, AutoTarget {
     GameCharacterState state() {
         return new GameCharacterState(player.id(), slot, player.nickname(), x, y,
                 velocityX, velocityY, grounded, stats.shielded(), health, maxHealth, stressLevel,
-                characterType, slowRemaining > 0, prone);
+                characterType, slowRemaining > 0, prone, lastAttack);
     }
 
     public boolean isProne() { return prone; }

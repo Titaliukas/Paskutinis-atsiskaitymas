@@ -26,15 +26,14 @@ class AssetManagerTest {
     }
 
     @Test
-    void cachedPortraitRetainsAlphaAndFramesUpperBodyWithoutChangingWorldSprite() {
+    void cachedPortraitSharesTheFirstIdleCellsArtwork() {
         var assets = AssetManager.getInstance();
-        var source = (BufferedImage) assets.getImage("PATASIJUS");
+        var source = (BufferedImage) assets.getImage("ANIMATION_PATASIJUS_IDLE");
         var portrait = (BufferedImage) assets.getImage("PATASIJUS_PORTRAIT");
         assertTrue(portrait.getColorModel().hasAlpha());
-        assertTrue(portrait.getWidth() > 0 && portrait.getWidth() <= source.getWidth());
-        assertTrue(portrait.getHeight() > 0 && portrait.getHeight() < source.getHeight() * 0.4);
+        assertSame(source.getRaster().getDataBuffer(), portrait.getRaster().getDataBuffer());
+        assertEquals(source.getRGB(65, 24), portrait.getRGB(20, 12));
         assertSame(portrait, assets.getImage("PATASIJUS_PORTRAIT"));
-        assertSame(source, assets.getImage("PATASIJUS"));
     }
 
     @Test
@@ -43,7 +42,7 @@ class AssetManagerTest {
         for (String character : List.of("PATASIJUS", "VACIJUS", "JURGELINIS", "GOGIS")) {
             var portrait = (BufferedImage) assets.getImage(character + "_PORTRAIT");
             assertEquals(portrait.getWidth(), portrait.getHeight(), character);
-            assertTrue(portrait.getWidth() >= 200, character);
+            assertTrue(portrait.getWidth() >= 36 && portrait.getWidth() <= 42, character);
         }
     }
 

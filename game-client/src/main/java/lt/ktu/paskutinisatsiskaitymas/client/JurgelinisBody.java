@@ -9,7 +9,7 @@ final class JurgelinisBody implements BodyRenderer {
     private static final Color FALLBACK = new Color(90, 200, 110);
 
     @Override
-    public void draw(Graphics2D g, Rectangle2D bounds, boolean facesRight) {
-        SpriteDrawing.drawOrFill(g, "JURGELINIS", bounds, facesRight, FALLBACK);
+    public void draw(Graphics2D g, Rectangle2D bounds, boolean facesRight, AnimationFrame frame) {
+        SpriteDrawing.drawBody(g, frame, "JURGELINIS", bounds, facesRight, FALLBACK);
     }
 }

@@ -57,7 +57,7 @@ class ImageAssetsProxyTest {
         Image portrait = virtual.getImage("GOGIS_PORTRAIT");
         assertNotNull(portrait);
         assertEquals(1, real.decodedCount());
-        assertNotNull(virtual.getImage("GOGIS"));
+        assertNotNull(virtual.getImage("ANIMATION_GOGIS_IDLE"));
         assertEquals(1, real.decodedCount());
         assertSame(portrait, virtual.getImage("GOGIS_PORTRAIT"));
     }

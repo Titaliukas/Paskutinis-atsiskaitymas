@@ -9,7 +9,7 @@ final class PatasijusBody implements BodyRenderer {
     private static final Color FALLBACK = new Color(255, 150, 40);
 
     @Override
-    public void draw(Graphics2D g, Rectangle2D bounds, boolean facesRight) {
-        SpriteDrawing.drawOrFill(g, "PATASIJUS", bounds, facesRight, FALLBACK);
+    public void draw(Graphics2D g, Rectangle2D bounds, boolean facesRight, AnimationFrame frame) {
+        SpriteDrawing.drawBody(g, frame, "PATASIJUS", bounds, facesRight, FALLBACK);
     }
 }

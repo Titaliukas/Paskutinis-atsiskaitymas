@@ -13,17 +13,17 @@ final class CharacterPose {
                 standing.getMaxY() - standing.getWidth(), standing.getHeight(), standing.getWidth()) : standing;
     }
 
-    static void draw(Graphics2D graphics, BodyRenderer renderer, Rectangle2D standing,
-            boolean facesRight, boolean prone, Color fallback) {
+    static void draw(Graphics2D graphics, BodyRenderer renderer, Rectangle2D standing, boolean facesRight,
+            AnimationFrame frame, boolean rotateToProne, Color fallback) {
         Graphics2D g = (Graphics2D) graphics.create();
         try {
-            if (prone) {
+            if (rotateToProne) {
                 g.translate(standing.getCenterX(), standing.getMaxY() - standing.getWidth() / 2);
                 g.rotate(facesRight ? Math.PI / 2 : -Math.PI / 2);
                 g.translate(-standing.getCenterX(), -standing.getCenterY());
             }
             if (renderer != null) {
-                renderer.draw(g, standing, facesRight);
+                renderer.draw(g, standing, facesRight, frame);
             } else {
                 g.setColor(fallback);
                 g.fill(standing);

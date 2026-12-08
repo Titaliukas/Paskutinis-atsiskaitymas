@@ -428,6 +428,7 @@ public final class GameSession {
                     effects);
         };
         activeAttacks.put(attack.id(), attack);
+        source.recordAttackStart(attack, type);
     }
 
     public List<AttackState> activeAttacks() {

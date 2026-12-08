@@ -63,12 +63,32 @@ class ProjectileSnapshotTest {
     }
 
     @Test
+    void roundTripsConfirmedAttacksAndRejectsBadTypesIdsAndDirections() throws Exception {
+        for (String type : List.of("MELEE", "RANGED")) {
+            var attack = new AttackStartSnapshot(UUID.randomUUID(), type, -1);
+            var player = new PlayerSnapshot(UUID.randomUUID(), 0, "Player", 180, 416, 42, 64,
+                    true, false, 0, 100, 100, 0, "PATASIJUS", false, false, attack);
+            var snapshot = new WorldSnapshot(23, new ArenaSnapshot("training", 960, 540, List.of()),
+                    List.of(player), List.of(), List.of(), List.of(), List.of());
+            String json = codec.encode(snapshot);
+            assertEquals(snapshot, codec.decode(json));
+            for (String invalid : List.of(
+                    json.replace("\"attackType\":\"" + type + "\"", "\"attackType\":\"UNKNOWN\""),
+                    json.replace("\"direction\":-1", "\"direction\":0"),
+                    json.replace("\"id\":\"" + attack.id() + "\"", "\"id\":null"))) {
+                assertThrows(ProtocolException.class, () -> codec.decode(invalid));
+            }
+        }
+    }
+
+    @Test
     void fullProductionSnapshotFitsExistingMessageLimit() throws Exception {
         var projectiles = IntStream.range(0, 8).mapToObj(index -> projectile(index % 2 == 0 ? "BOOK" : "DIPLOMA",
                 index % 2 == 0)).toList();
         var players = IntStream.range(0, 4).mapToObj(slot -> new PlayerSnapshot(UUID.randomUUID(), slot,
                 "Ž".repeat(32), 123.12345678912345, 416.12345678912345, 42, 64, true, true,
-                -395.12345678912345, 100, 100, 123456.12345678912345, "PATASIJUS", true)).toList();
+                -395.12345678912345, 100, 100, 123456.12345678912345, "PATASIJUS", true, false,
+                new AttackStartSnapshot(UUID.randomUUID(), "RANGED", -1))).toList();
         var items = IntStream.range(0, 3).mapToObj(index -> new ItemSnapshot(UUID.randomUUID(),
                 "SPEED_BOOST", 123.12345678912345, 456.12345678912345)).toList();
         WorldSnapshot world = new WorldSnapshot(Long.MAX_VALUE, new ArenaSnapshot("combat", 960, 540,

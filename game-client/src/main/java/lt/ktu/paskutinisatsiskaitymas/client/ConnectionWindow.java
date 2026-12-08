@@ -75,7 +75,7 @@ final class ConnectionWindow extends JFrame {
 
     ConnectionWindow(String initialAddress, String initialNickname) {
         super("Paskutinis atsiskaitymas");
-        setIconImage(AssetManager.getInstance().getImage("PATASIJUS"));
+        setIconImage(AssetManager.getInstance().getImage("PATASIJUS_PORTRAIT"));
         facade.addObserver(new ClientEvents() {
             @Override
             public void onConnectionStatus(ConnectionStatus update) {

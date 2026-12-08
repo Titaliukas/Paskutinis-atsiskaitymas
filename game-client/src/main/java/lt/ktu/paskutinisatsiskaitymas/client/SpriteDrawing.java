@@ -29,8 +29,13 @@ final class SpriteDrawing {
                 size, size), facesRight);
     }
 
-    /** Draws the character sprite, or a plain rectangle in the character colour when the image is missing. */
-    static void drawOrFill(Graphics2D g, String assetKey, Rectangle2D bounds, boolean facesRight, Color fallback) {
+    /** Draws the selected frame or the original body asset if the animation artwork is unavailable. */
+    static void drawBody(Graphics2D g, AnimationFrame frame, String assetKey, Rectangle2D bounds,
+            boolean facesRight, Color fallback) {
+        if (frame != null) {
+            frame.draw(g, bounds, facesRight);
+            return;
+        }
         Image image = AssetManager.getInstance().getImage(assetKey);
         if (image != null) {
             draw(g, image, bounds, facesRight);

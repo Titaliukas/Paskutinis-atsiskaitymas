@@ -70,7 +70,8 @@ final class SnapshotInterpolator {
                     double[] p = position(old.x(), old.y(), now.x(), now.y(), alpha);
                     return new PlayerSnapshot(now.playerId(), now.slot(), now.nickname(), p[0], p[1], now.width(),
                             now.height(), now.grounded(), now.shielded(), now.velocityX(), now.health(),
-                            now.maxHealth(), now.stressLevel(), now.character(), now.slowed(), now.prone());
+                            now.maxHealth(), now.stressLevel(), now.character(), now.slowed(), now.prone(),
+                            now.lastAttack());
                 }),
                 latest.items(),
                 eased(from.npcs(), latest.npcs(), NPCSnapshot::id, (old, now) -> {

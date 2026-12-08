@@ -64,8 +64,9 @@ class CharacterFactoryTest {
             Graphics2D g = canvas.createGraphics();
             try {
                 assertDoesNotThrow(() -> {
-                    skin.body().draw(g, bounds, true);
-                    skin.body().draw(g, bounds, false);
+                    AnimationFrame idle = AnimationClipFactory.shared().getClip(character, "idle").frameAt(0);
+                    skin.body().draw(g, bounds, true, idle);
+                    skin.body().draw(g, bounds, false, idle);
                     skin.projectile().draw(g, new Rectangle2D.Double(10, 10, 16, 16), true);
                     skin.projectile().draw(g, new Rectangle2D.Double(10, 10, 16, 16), false);
                     skin.melee().draw(g, bounds, true);

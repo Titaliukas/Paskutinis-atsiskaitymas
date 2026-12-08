@@ -192,10 +192,10 @@ class ExaminatorPresentationTest {
             BufferedImage image = new BufferedImage(150, 150, BufferedImage.TYPE_INT_ARGB);
             Graphics2D g = image.createGraphics();
             try {
-                CharacterPose.draw(g, (graphics, bounds, facing) -> {
+                CharacterPose.draw(g, (graphics, bounds, facing, frame) -> {
                     graphics.setColor(Color.WHITE);
                     graphics.fill(bounds);
-                }, new Rectangle2D.Double(50, 36, 42, 64), facesRight, true, Color.PINK);
+                }, new Rectangle2D.Double(50, 36, 42, 64), facesRight, null, true, Color.PINK);
             } finally { g.dispose(); }
             assertNotEquals(0, image.getRGB(71, 79) >>> 24);
             for (int y = 100; y < 150; y++) {

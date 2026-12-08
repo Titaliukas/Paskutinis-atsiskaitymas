@@ -198,7 +198,8 @@ When the first game starts, the window is fitted to a 960×540 (16:9) GamePanel,
 for the current monitor's usable work area. Frame decorations, form, margins and status are measured separately
 in logical Swing units. Later snapshots, repeated status messages and reconnects retain your chosen window size;
 manual resizing remains available, with letterboxing when you choose a different aspect ratio.
-Portraits come from the shared `AssetManager` cache. Below them, sliders adjust maximum health, movement speed,
+Character selection, the lobby, and the HUD share a cached portrait cropped from each character's idle animation.
+Below the portraits, sliders adjust maximum health, movement speed,
 and jump height from **50–150%** in steps of **5**. Each starts at **100%** and shares a **300-point budget**:
 lower one stat to free points before increasing another. Unused points are allowed.
 **Undo change** steps back through both character choices and stat adjustments; each slider drag is one step.
@@ -210,6 +211,8 @@ Multiple players may choose
 the same character. Players appear at four distinct spawn positions; each client marks its own world character
 with a white outline and `(you)`. Every client shows the same four slot-based corner cards with each player's
 chosen portrait, nickname and authoritative stress. The local card has a white border and `(you)`.
+In the arena, all players use the same animation library. Movement, jump, landing, prone transitions, attacks,
+and Examinator casting follow the server's snapshots.
 Each character has a different attack role (J: ranged, K: melee):
 
 | Character | Ranged | Melee |
@@ -479,6 +482,9 @@ The `/game` endpoint accepts JSON text messages with explicit stable types:
   velocity and `returning` flag. Client and server must use this same snapshot format; older snapshots
   missing these fields are rejected.
 - `WORLD_SNAPSHOT.examinators`: per-owner drone phase/position/emitter/aim/cooldown, simulation time, and individually sequenced 0.2-second pre-hit laser feedback. These are separate from ordinary RANGED/MELEE attacks.
+- For each player, `WORLD_SNAPSHOT.players[].lastAttack` is null until a confirmed attack, then carries its UUID,
+  `attackType` (`MELEE` or `RANGED`), and facing direction. The client uses the UUID to start each body animation
+  once, including shots whose hitboxes disappear between broadcasts. The cue clears on respawn.
 - `WORLD_SNAPSHOT.match` carries the round number, phase, remaining simulation seconds, wave number, upcoming
   warning spawns, and eliminated player IDs and nicknames. `FINISHED` and `POST_MATCH_STATS` carry the same
   `outcome` object, with `winner: null` for a no-winner result. Other phases have `outcome: null`. The

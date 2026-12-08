@@ -35,7 +35,8 @@ final class GamePanel extends JPanel {
     private static final Color MELEE_SWING = new Color(255, 255, 255, 150);
     private static final Color HEALTH_BACK = new Color(40, 40, 40, 200);
     private static final Color HEALTH_FILL = new Color(90, 220, 110);
-    private final Map<UUID, Boolean> facingRight = new HashMap<>();
+    private final Map<UUID, PlayerAnimation> animationPlayers = new HashMap<>();
+    private final AnimationClipFactory clipFactory = AnimationClipFactory.shared();
     private final Map<String, CharacterSkin> skins = new HashMap<>();
     private final boolean debugGeometry = Boolean.getBoolean("game.debug.geometry");
     private final AssetManager assets = AssetManager.getInstance();
@@ -52,12 +53,12 @@ final class GamePanel extends JPanel {
     private final ParticleTriggers particleTriggers;
     private final ParticleStatsSink statsSink;
     private long lastParticleNanos;
+    private long lastAnimationNanos;
     /** Composite root: the panel draws the whole HUD tree through this single element. */
     private final HudElement hud = Hud.create();
     /** Eases drawn positions between authoritative snapshots; logic below still reads {@link #snapshot}. */
     private final SnapshotInterpolator interpolator = new SnapshotInterpolator();
-    // Reuse the existing UI timer for notification expiry, the presentation-only attack latch and ~60 FPS
-    // snapshot interpolation.
+    // Keep interpolation, animations, and other timed presentation on the same EDT timer.
     private final javax.swing.Timer notificationTimer = new javax.swing.Timer(16, event -> refreshPresentation());
 
     private void refreshPresentation() {
@@ -67,10 +68,11 @@ final class GamePanel extends JPanel {
             notification = null;
         }
         advanceParticles(now);
+        advanceAnimations(now);
         matchPresentation.advance(now);
         if (!notificationActive && !npcPresentation.hasActiveLatch() && !particles.isActive()
                 && !examinatorPresentation.isActive() && matchPresentation.banner() == null
-                && !interpolator.animating(now)) {
+                && !interpolator.animating(now) && !animationsRunning()) {
             notificationTimer.stop();
         }
         repaint();
@@ -83,6 +85,39 @@ final class GamePanel extends JPanel {
         particles.update(Math.max(0.0, seconds));
     }
 
+    private void advanceAnimations(long nowNanos) {
+        long elapsed = lastAnimationNanos == 0 ? 0 : nowNanos - lastAnimationNanos;
+        lastAnimationNanos = nowNanos;
+        for (PlayerAnimation player : animationPlayers.values()) {
+            player.playback().advance(elapsed);
+            if (player.finishOneShot()) {
+                selectPlayerClip(player);
+            }
+        }
+    }
+
+    private void acceptAnimations(WorldSnapshot world) {
+        animationPlayers.keySet().removeIf(id -> world.players().stream().noneMatch(p -> id.equals(p.playerId())));
+        for (PlayerSnapshot player : world.players()) {
+            PlayerAnimation animation = animationPlayers.get(player.playerId());
+            if (animation == null || !animation.character().equals(player.character())) {
+                animation = new PlayerAnimation(player);
+                animationPlayers.put(player.playerId(), animation);
+            }
+            boolean examinatorFlying = world.examinators().stream().anyMatch(ability ->
+                    ability.ownerId().equals(player.playerId()) && "FLY".equals(ability.phase()));
+            animation.accept(player, world.tick(), examinatorFlying);
+            selectPlayerClip(animation);
+        }
+    }
+
+    private void selectPlayerClip(PlayerAnimation player) {
+        player.playback().selectClip(clipFactory.getClip(player.character(), player.action().name()));
+    }
+
+    private boolean animationsRunning() {
+        return animationPlayers.values().stream().anyMatch(player -> player.playback().animating());
+    }
 
     GamePanel() {
         this(ParticleStatsSink.NONE);
@@ -142,13 +177,15 @@ final class GamePanel extends JPanel {
         long now = System.nanoTime();
         particleTriggers.process(snapshot, value, now);
         advanceParticles(now);
+        advanceAnimations(now);
+        acceptAnimations(value);
         snapshot = value;
         interpolator.accept(value, now);
         npcPresentation.update(value.npcs());
         examinatorPresentation.update(value.examinators());
         matchPresentation.accept(value.match(), now);
         if (npcPresentation.hasActiveLatch() || particles.isActive() || examinatorPresentation.isActive()
-                || matchPresentation.banner() != null || interpolator.animating(now)) {
+                || matchPresentation.banner() != null || interpolator.animating(now) || animationsRunning()) {
             notificationTimer.start();
         }
         repaint();
@@ -176,7 +213,8 @@ final class GamePanel extends JPanel {
         particles.clear();
         particleTriggers.reset();
         lastParticleNanos = 0;
-        facingRight.clear();
+        animationPlayers.clear();
+        lastAnimationNanos = 0;
         notificationTimer.stop();
         notification = null;
     }
@@ -286,21 +324,19 @@ final class GamePanel extends JPanel {
                 offsetY + player.y() * scale,
                 player.width() * scale,
                 player.height() * scale);
-        if (player.velocityX() > 0.01) {
-            facingRight.put(player.playerId(), true);
-        } else if (player.velocityX() < -0.01) {
-            facingRight.put(player.playerId(), false);
-        }
-        boolean facesRight = facingRight.getOrDefault(player.playerId(), true);
+        PlayerAnimation animation = animationPlayers.get(player.playerId());
+        boolean facesRight = animation.facesRight();
 
         if (player.grounded() && ArenaGeometryRenderer.supported(snapshot.arena(), player.x(),
                 player.y() + player.height(), player.width())) {
             drawContactShadow(g, body);
         }
         CharacterSkin skin = skinFor(player.character());
-        CharacterPose.draw(g, skin == null ? null : skin.body(), body, facesRight, player.prone(),
+        boolean rotateToProne = player.prone() && animation.playback().idleFallback();
+        CharacterPose.draw(g, skin == null ? null : skin.body(), body, facesRight,
+                animation.playback().currentFrame(), rotateToProne,
                 CharacterPalette.accent(player.character()));
-        body = CharacterPose.bounds(body, player.prone());
+        body = CharacterPose.bounds(body, rotateToProne || animation.action() == AnimationAction.PRONE_HOLD);
 
         g.setColor(Color.WHITE);
         String label = player.nickname() + (player.playerId().equals(localPlayerId) ? " (you)" : "");

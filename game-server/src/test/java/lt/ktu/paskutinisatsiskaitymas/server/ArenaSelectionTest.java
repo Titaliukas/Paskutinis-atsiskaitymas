@@ -1,12 +1,15 @@
 package lt.ktu.paskutinisatsiskaitymas.server;
 
+import java.util.Map;
 import java.util.UUID;
 import lt.ktu.paskutinisatsiskaitymas.application.JoinPlayerCommand;
 import lt.ktu.paskutinisatsiskaitymas.application.MatchController;
 import lt.ktu.paskutinisatsiskaitymas.domain.ArenaType;
+import lt.ktu.paskutinisatsiskaitymas.domain.AttackType;
 import lt.ktu.paskutinisatsiskaitymas.domain.CharacterType;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameConstants;
 import lt.ktu.paskutinisatsiskaitymas.domain.GameSession;
+import lt.ktu.paskutinisatsiskaitymas.domain.MovementInput;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ArenaId;
 import lt.ktu.paskutinisatsiskaitymas.protocol.JsonMessageCodec;
 import lt.ktu.paskutinisatsiskaitymas.protocol.MatchSnapshot;
@@ -14,6 +17,27 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ArenaSelectionTest {
+    @Test
+    void confirmsAShotEvenWhenItLeavesTheArenaBeforeTheNextSnapshot() {
+        var session = new GameSession(UUID.randomUUID(), ArenaSelection.create(ArenaId.TRAINING));
+        var match = new MatchController(session);
+        var owner = UUID.randomUUID();
+        match.handle(new JoinPlayerCommand(owner, 0, "Training player", CharacterType.GOGIS));
+        session.advance(Map.of(owner, new MovementInput(true, false, false)), 1.0);
+        assertEquals(0.0, session.characters().getFirst().x());
+
+        assertNull(SnapshotMapper.map(0, match).players().getFirst().lastAttack());
+        session.startAttack(owner, AttackType.RANGED);
+        session.advance(Map.of(), GameConstants.TICK_SECONDS);
+        var snapshot = SnapshotMapper.map(2, match);
+        assertTrue(snapshot.attacks().isEmpty());
+        assertNotNull(snapshot.players().getFirst().lastAttack());
+        assertEquals("RANGED", snapshot.players().getFirst().lastAttack().attackType());
+        assertEquals(-1, snapshot.players().getFirst().lastAttack().direction());
+        session.startAttack(owner, AttackType.RANGED);
+        assertEquals(snapshot.players().getFirst().lastAttack(), SnapshotMapper.map(4, match).players().getFirst().lastAttack());
+    }
+
     @Test
     void movingGeometrySurvivesJSONAndEarlierSnapshotsRemainDetached() throws Exception {
         var codec = new JsonMessageCodec();

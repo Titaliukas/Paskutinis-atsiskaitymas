@@ -122,6 +122,8 @@ class ArenaDecorationTest {
             panel.setSize(960, 540);
             panel.setSnapshot(new WorldSnapshot(0, arena(), List.of(), List.of(), List.of(), List.of(), List.of()));
             BufferedImage base = GamePanelArenaTest.render(panel);
+            // Measure the icon on the initial snapshot, before item spawn particles can affect the comparison.
+            panel.clearGame();
             ItemSnapshot item = new ItemSnapshot(UUID.randomUUID(), "SHIELD", 480, 150);
             panel.setSnapshot(new WorldSnapshot(0, arena(), List.of(), List.of(item), List.of(), List.of(), List.of()));
             BufferedImage icon = GamePanelArenaTest.render(panel);

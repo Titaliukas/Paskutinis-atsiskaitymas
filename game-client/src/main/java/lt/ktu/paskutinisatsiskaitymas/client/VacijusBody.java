@@ -9,7 +9,7 @@ final class VacijusBody implements BodyRenderer {
     private static final Color FALLBACK = new Color(70, 140, 255);
 
     @Override
-    public void draw(Graphics2D g, Rectangle2D bounds, boolean facesRight) {
-        SpriteDrawing.drawOrFill(g, "VACIJUS", bounds, facesRight, FALLBACK);
+    public void draw(Graphics2D g, Rectangle2D bounds, boolean facesRight, AnimationFrame frame) {
+        SpriteDrawing.drawBody(g, frame, "VACIJUS", bounds, facesRight, FALLBACK);
     }
 }

@@ -147,11 +147,17 @@ using the world scale and offsets. Training adds a separate console overlay that
 snapshot. `clearGame` clears snapshot state and timers. Stress is shown in percentage points on the HUD and is
 tracked separately from health.
 
-`AssetManager` caches a separate square `<CHARACTER>_PORTRAIT` crop for each of PATASIJUS, VACIJUS,
-JURGELINIS and GOGIS. Crop coordinates are configured per source sprite and computed once during cache
-construction. `GamePanel` selects the portrait by `PlayerSnapshot.character`; world rendering uses that
-character's renderer family through `CharacterFactories` and `CharacterSkin`. Java2D preserves portrait aspect
-ratio and uses nearest-neighbor scaling. Missing portraits draw a silhouette.
+`AssetManager` shares each square `<CHARACTER>_PORTRAIT` crop across character selection, the lobby, and the HUD.
+The crop uses per-character head-and-shoulders coordinates in the first idle frame. Arena bodies still use the
+renderer family from `CharacterFactories` and `CharacterSkin`. Java2D mirrors left-facing bodies and scales the art
+with nearest-neighbor sampling. A fixed ground anchor per character keeps standing and prone poses aligned.
+
+`AnimationClipFactory` shares one `AnimationClip` per character and action. Its timed `AnimationFrame` cells
+reference one decoded 128-pixel-high strip in the asset cache. `GamePanel` advances an independent
+`AnimationPlayer` for each player UUID on the EDT. Consecutive authoritative snapshots drive locomotion and
+posture, while a changed attack UUID or entry into the Examinator flight phase starts a one-shot. Removing a
+player, disconnecting, or starting a new round clears the corresponding playback. A missing or malformed action
+strip uses the first idle cell, with the original rotated presentation for a prone player.
 
 `GameWebSocketServerTest` covers four independent players, fifth-player rejection and freed-slot replacement.
 `ArenaSelectionTest` checks both recipes and the Combat fallback. Run
