@@ -9,6 +9,7 @@ final class PlayerAnimation {
     private static final double MOVE_THRESHOLD = 0.01;
     private final AnimationPlayer playback = new AnimationPlayer();
     private final String character;
+    private final AnimationClipFactory clips;
     private PlayerSnapshot previous;
     private long previousTick;
     private AnimationAction movement = AnimationAction.IDLE;
@@ -19,8 +20,17 @@ final class PlayerAnimation {
     private boolean attackFacesRight;
 
     PlayerAnimation(PlayerSnapshot player) {
+        this(player, AnimationClipFactory.shared());
+    }
+
+    PlayerAnimation(PlayerSnapshot player, AnimationClipFactory clips) {
         character = player.character();
         movementFacesRight = player.slot() % 2 == 0;
+        this.clips = clips;
+    }
+
+    void selectClip() {
+        playback.selectClip(clips.getClip(character, action().name()));
     }
 
     void accept(PlayerSnapshot player, long tick, boolean flying) {

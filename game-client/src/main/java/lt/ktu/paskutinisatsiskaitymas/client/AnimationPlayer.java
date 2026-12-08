@@ -46,6 +46,10 @@ final class AnimationPlayer {
         return clip == null ? null : clip.frameAt(frameIndex);
     }
 
+    int frameIndex() {
+        return frameIndex;
+    }
+
     boolean idleFallback() {
         return clip == null || clip.idleFallback();
     }

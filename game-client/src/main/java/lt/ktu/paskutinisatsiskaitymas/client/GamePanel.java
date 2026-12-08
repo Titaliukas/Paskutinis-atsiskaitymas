@@ -17,6 +17,9 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.LongConsumer;
+import java.util.function.LongSupplier;
 import javax.swing.JPanel;
 import lt.ktu.paskutinisatsiskaitymas.protocol.ItemSnapshot;
 import lt.ktu.paskutinisatsiskaitymas.protocol.NPCSnapshot;
@@ -36,7 +39,9 @@ final class GamePanel extends JPanel {
     private static final Color HEALTH_BACK = new Color(40, 40, 40, 200);
     private static final Color HEALTH_FILL = new Color(90, 220, 110);
     private final Map<UUID, PlayerAnimation> animationPlayers = new HashMap<>();
-    private final AnimationClipFactory clipFactory = AnimationClipFactory.shared();
+    private final Function<UUID, AnimationClipFactory> clipFactories;
+    private final LongSupplier presentationClock;
+    private final LongConsumer animationTiming;
     private final Map<String, CharacterSkin> skins = new HashMap<>();
     private final boolean debugGeometry = Boolean.getBoolean("game.debug.geometry");
     private final AssetManager assets = AssetManager.getInstance();
@@ -62,13 +67,13 @@ final class GamePanel extends JPanel {
     private final javax.swing.Timer notificationTimer = new javax.swing.Timer(16, event -> refreshPresentation());
 
     private void refreshPresentation() {
-        long now = System.nanoTime();
+        long now = presentationClock.getAsLong();
         boolean notificationActive = notification != null && now - notificationUntil < 0;
         if (!notificationActive) {
             notification = null;
         }
         advanceParticles(now);
-        advanceAnimations(now);
+        updateAnimations(null, now);
         matchPresentation.advance(now);
         if (!notificationActive && !npcPresentation.hasActiveLatch() && !particles.isActive()
                 && !examinatorPresentation.isActive() && matchPresentation.banner() == null
@@ -91,7 +96,7 @@ final class GamePanel extends JPanel {
         for (PlayerAnimation player : animationPlayers.values()) {
             player.playback().advance(elapsed);
             if (player.finishOneShot()) {
-                selectPlayerClip(player);
+                player.selectClip();
             }
         }
     }
@@ -101,18 +106,33 @@ final class GamePanel extends JPanel {
         for (PlayerSnapshot player : world.players()) {
             PlayerAnimation animation = animationPlayers.get(player.playerId());
             if (animation == null || !animation.character().equals(player.character())) {
-                animation = new PlayerAnimation(player);
+                animation = new PlayerAnimation(player, clipFactories.apply(player.playerId()));
                 animationPlayers.put(player.playerId(), animation);
             }
             boolean examinatorFlying = world.examinators().stream().anyMatch(ability ->
                     ability.ownerId().equals(player.playerId()) && "FLY".equals(ability.phase()));
             animation.accept(player, world.tick(), examinatorFlying);
-            selectPlayerClip(animation);
+            animation.selectClip();
         }
     }
 
-    private void selectPlayerClip(PlayerAnimation player) {
-        player.playback().selectClip(clipFactory.getClip(player.character(), player.action().name()));
+    private void updateAnimations(WorldSnapshot world, long now) {
+        long start = animationTiming == null ? 0 : System.nanoTime();
+        advanceAnimations(now);
+        if (world != null) {
+            acceptAnimations(world);
+        }
+        if (animationTiming != null) {
+            animationTiming.accept(System.nanoTime() - start);
+        }
+    }
+
+    PlayerAnimation animationFor(UUID id) {
+        return animationPlayers.get(id);
+    }
+
+    void advancePresentation() {
+        refreshPresentation();
     }
 
     private boolean animationsRunning() {
@@ -125,10 +145,19 @@ final class GamePanel extends JPanel {
 
     /** {@code statsSink} receives the particle measurements of each finished play session. */
     GamePanel(ParticleStatsSink statsSink) {
+        this(statsSink, id -> AnimationClipFactory.shared(), System::nanoTime, new Random(), null);
+    }
+
+    /** Allows an EDT replay to supply the clock, per-player clip ownership and timing sink. */
+    GamePanel(ParticleStatsSink statsSink, Function<UUID, AnimationClipFactory> clipFactories,
+            LongSupplier presentationClock, Random random, LongConsumer animationTiming) {
         this.statsSink = statsSink;
-        particles = new ParticleSystem(new Random(), ParticleSystem.DEFAULT_MAX_PARTICLES, particleStats);
+        this.clipFactories = clipFactories;
+        this.presentationClock = presentationClock;
+        this.animationTiming = animationTiming;
+        particles = new ParticleSystem(random, ParticleSystem.DEFAULT_MAX_PARTICLES, particleStats);
         particleTriggers = new ParticleTriggers(particles);
-        examinatorPresentation = new ExaminatorPresentation(particles);
+        examinatorPresentation = new ExaminatorPresentation(particles, presentationClock);
         setPreferredSize(new Dimension(960, 540));
         setMinimumSize(new Dimension(640, 360));
         setFocusable(true);
@@ -174,11 +203,10 @@ final class GamePanel extends JPanel {
         if (!particleStats.running()) {
             particleStats.start();
         }
-        long now = System.nanoTime();
+        long now = presentationClock.getAsLong();
         particleTriggers.process(snapshot, value, now);
         advanceParticles(now);
-        advanceAnimations(now);
-        acceptAnimations(value);
+        updateAnimations(value, now);
         snapshot = value;
         interpolator.accept(value, now);
         npcPresentation.update(value.npcs());
@@ -222,7 +250,7 @@ final class GamePanel extends JPanel {
     @Override
     protected void paintComponent(Graphics graphics) {
         long frameStart = System.nanoTime();
-        WorldSnapshot view = interpolator.sample(frameStart);
+        WorldSnapshot view = interpolator.sample(presentationClock.getAsLong());
         super.paintComponent(graphics);
         Graphics2D g = (Graphics2D) graphics.create();
         try {

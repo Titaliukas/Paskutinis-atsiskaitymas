@@ -29,6 +29,10 @@ final class AnimationClipFactory {
         return SHARED;
     }
 
+    synchronized List<AnimationClip> cachedClips() {
+        return clips.values().stream().flatMap(Optional::stream).toList();
+    }
+
     synchronized AnimationClip getClip(String character, String action) {
         if (character == null || action == null) {
             return null;
